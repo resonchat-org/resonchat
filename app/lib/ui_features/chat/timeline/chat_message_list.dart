@@ -22,7 +22,6 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_history_tile.dart';
-import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/chat_translations.dart';
 import 'package:resonchat/ui_features/chat/composer/chat_nicks.dart';
 import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
@@ -64,7 +63,6 @@ class ChatMessageList extends ConsumerStatefulWidget {
     this.highlightMessageAnchor,
     required this.onReplyTap,
     required this.onForwardTap,
-    required this.bubbleStyle,
     required this.isGroup,
     required this.groupReads,
     required this.room,
@@ -162,9 +160,6 @@ class ChatMessageList extends ConsumerStatefulWidget {
 
   /// Tap a forward card → open/join origin; [roomStanzaId] only for MUC jump.
   final void Function(String forwardFromJid, String roomStanzaId) onForwardTap;
-
-  /// Corner shape of the bubbles, from this conversation's appearance.
-  final BubbleStyle bubbleStyle;
 
   /// MODE_MULTI: show occupant nicks above incoming bubbles.
   final bool isGroup;
@@ -433,7 +428,6 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
       selectionMode: widget.selectionMode,
       selected: widget.selectedIds.contains(m.eventId),
       highlighted: matchesFocusAnchor(m, widget.highlightMessageAnchor),
-      bubbleStyle: widget.bubbleStyle,
       isGroup: isGroup,
       groupReads: widget.groupReads,
       room: widget.room,
@@ -508,7 +502,6 @@ class _ChatReactionBubble extends ConsumerWidget {
     required this.selectionMode,
     required this.selected,
     this.highlighted = false,
-    required this.bubbleStyle,
     required this.isGroup,
     required this.groupReads,
     required this.room,
@@ -552,7 +545,6 @@ class _ChatReactionBubble extends ConsumerWidget {
   final bool selectionMode;
   final bool selected;
   final bool highlighted;
-  final BubbleStyle bubbleStyle;
   final bool isGroup;
   final bool groupReads;
   final RoomPresentation? room;
@@ -676,7 +668,6 @@ class _ChatReactionBubble extends ConsumerWidget {
         mine: !message.incoming,
         sendStatus: message.sendStatus,
         encMode: message.security,
-        bubbleStyle: bubbleStyle,
         leadingAvatar: avatar,
         reserveAvatarGutter: message.incoming,
       );
@@ -751,7 +742,6 @@ class _ChatReactionBubble extends ConsumerWidget {
       selected: selected,
       highlighted: highlighted,
       selectionMode: selectionMode,
-      bubbleStyle: bubbleStyle,
       message: message,
       chatKey: chatKey,
       threadIdenticon:

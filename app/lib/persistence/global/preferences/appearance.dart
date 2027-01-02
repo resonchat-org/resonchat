@@ -5,6 +5,7 @@ import 'package:resonchat/persistence/global/global_database.dart';
 
 const prefAccentKey = 'pref_accent_color';
 const prefThemeModeKey = 'pref_theme_mode';
+const prefChatWallpaperKey = 'chat_wallpaper';
 const String prefTextScaleKey = 'pref_text_scale';
 const String prefChatSwipeActionKey = 'pref_chat_swipe_action';
 const prefLocaleKey = 'pref_locale';

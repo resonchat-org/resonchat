@@ -24,7 +24,6 @@ import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
-import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/chat_translations.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
 import 'package:resonchat/ui_features/chat/timeline/chat_message_list.dart';
@@ -618,7 +617,6 @@ Future<void> _pumpList(
             focusMessageKey: GlobalKey(),
             onReplyTap: onReplyTap ?? (_) {},
             onForwardTap: (_, _) {},
-            bubbleStyle: BubbleStyle.rounded,
             isGroup: group,
             groupReads: groupReads,
             room: null,

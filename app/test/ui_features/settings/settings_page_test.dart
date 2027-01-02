@@ -33,6 +33,9 @@ import 'package:resonchat/ui_core/theme/text_scale.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
+import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
+import 'package:resonchat/ui_features/chat/appearance/chat_wallpaper.dart';
+import 'package:resonchat/ui_features/chat/appearance/wallpaper_preferences.dart';
 import 'package:resonchat/ui_features/home/shell_chrome.dart';
 import 'package:resonchat/ui_features/settings/auto_reply_rules.dart';
 import 'package:resonchat/ui_features/settings/automation_page.dart';
@@ -42,6 +45,7 @@ import 'package:resonchat/ui_features/settings/setting_picker.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
 import 'package:resonchat/ui_features/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui_features/settings/translation_settings_sheet.dart';
+import 'package:resonchat/ui_features/settings/wallpaper_settings.dart';
 
 class _Xmpp extends Fake implements XmppSession {
   @override
@@ -386,6 +390,64 @@ void main() {
     );
     await tester.pumpAndSettle();
     return tester.element(find.byType(SettingsPage)).l10n;
+  }
+
+  for (final (platform, size, dark, lang) in [
+    (TargetPlatform.android, const Size(340, 640), false, 'en'),
+    (TargetPlatform.linux, const Size(960, 600), true, 'zh'),
+  ]) {
+    testWidgets(
+      'Appearance offers a plain background or a photo at 130% on $platform',
+      (tester) async {
+        final l = await openSettings(
+          tester,
+          xmpp: false,
+          size: size,
+          locale: Locale(lang),
+          dark: dark,
+        );
+        Future<void> tap(Finder target) async {
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        if (platform == TargetPlatform.android) {
+          await tap(find.text(l.settingsAppearance));
+        }
+        final entry = find.byType(WallpaperSetting);
+        expect(entry, findsOneWidget);
+        expect(find.text(l.wallpaperSummary), findsOneWidget);
+        final container = ProviderScope.containerOf(
+          tester.element(entry),
+          listen: false,
+        );
+        await tap(entry);
+        expect(find.text(lang == 'en' ? 'Bubble shape' : '气泡形状'), findsNothing);
+        final preview = find.byType(WallpaperSurface);
+        expect(preview, findsOneWidget);
+        expect(
+          tester.widget<WallpaperSurface>(preview).appearance.wallpaper,
+          Wallpaper.none,
+        );
+        expect(find.text(l.wallpaperPhoto), findsOneWidget);
+        expect(find.byType(ChoiceChip), findsNothing);
+        expect(find.text(l.wallpaperBlur), findsNothing);
+        final mobile = platform == TargetPlatform.android;
+        await tap(mobile ? find.byType(BackButton) : find.text(l.cancel));
+        expect(container.read(globalWallpaperProvider).requireValue, isNull);
+        await tap(entry);
+        await tap(find.text(mobile ? l.wallpaperApply : l.save));
+        expect(preview, findsNothing);
+        expect(
+          container.read(globalWallpaperProvider).requireValue!.wallpaper,
+          Wallpaper.none,
+        );
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
   }
 
   testWidgets(

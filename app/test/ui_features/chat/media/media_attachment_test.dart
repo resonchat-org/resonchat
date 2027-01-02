@@ -188,7 +188,20 @@ void main() {
           final time = find.text('12:34');
           progress.state = FileUploadProgress(sent: 7, total: 100);
           await tester.pump();
-          expect(bubble, paints..path(color: colors.background));
+          void expectRoundedBubble() {
+            expect(
+              bubble,
+              paints..rrect(
+                color: colors.background,
+                rrect: RRect.fromRectAndRadius(
+                  Offset.zero & tester.getSize(bubble),
+                  const Radius.circular(AppDimens.bubbleRadius),
+                ),
+              ),
+            );
+          }
+
+          expectRoundedBubble();
           final track = tester.getRect(bar);
           final stamp = tester.getRect(time);
           expect(track.width, greaterThan(0));
@@ -224,7 +237,7 @@ void main() {
           progress.state = null;
           await tester.pump();
           expect(bar, findsNothing);
-          expect(bubble, paints..path(color: colors.background));
+          expectRoundedBubble();
           if (!voice) expect(find.text(context.l10n.tapToOpen), findsOneWidget);
           expect(tester.takeException(), isNull);
         }

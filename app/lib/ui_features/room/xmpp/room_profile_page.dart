@@ -448,7 +448,6 @@ class _RoomProfilePageState extends ConsumerState<RoomProfilePage> {
           ChatEncryptionSection(chatJid: widget.chatJid),
           XmppNotifySection(chatJid: widget.chatJid),
           ChatRecentThreadsSection(chatJid: widget.chatJid),
-          ChatAppearanceSection(chatJid: widget.chatJid),
         ]),
         PageSection.list(l10n.members, Icons.people_outline, [
           _section(

@@ -223,8 +223,6 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
   );
 
   Iterable<Widget> _messages(mx.Room room) sync* {
-    final chat = session.rooms.refFor(room.id);
-    final key = chat.key;
     yield MatrixRoomEncryptionTile(model, run, busy: busy);
     yield ChatNotifySection(
       mode: session.conversations.notifyMode(room),
@@ -260,7 +258,6 @@ class _MatrixRoomProfilePageState extends ConsumerState<MatrixRoomProfilePage>
         }
       },
     );
-    yield ChatAppearanceSection(chatJid: key);
   }
 
   Iterable<Widget> _actions(

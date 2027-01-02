@@ -53,7 +53,6 @@ import 'package:resonchat/ui_features/chat/actions/message_actions.dart';
 import 'package:resonchat/ui_features/chat/actions/message_selection.dart';
 import 'package:resonchat/ui_features/chat/actions/pinned_sheet.dart';
 import 'package:resonchat/ui_features/chat/actions/tracking_dialog.dart';
-import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/appearance/chat_wallpaper.dart';
 import 'package:resonchat/ui_features/chat/chat_translations.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
@@ -93,7 +92,6 @@ import 'package:resonchat/ui_features/chats/chats_viewmodel.dart';
 import 'package:resonchat/ui_features/chats/conversation_picker.dart';
 import 'package:resonchat/ui_features/chats/search.dart';
 import 'package:resonchat/ui_features/chats/unread.dart';
-import 'package:resonchat/ui_features/profile/conversation_preferences.dart';
 import 'package:resonchat/ui_features/profile/conversation_profile.dart';
 import 'package:resonchat/ui_features/room/join_room_sheet.dart';
 import 'package:resonchat/ui_features/security/xmpp/track_dialogs.dart';
@@ -2759,10 +2757,6 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       _followNewest = false;
       _followToBottom();
     });
-    final appearance =
-        ref.watch(chatAppearanceProvider(widget.chatJid)).value ??
-        const ChatAppearance();
-    final backgroundEpoch = ref.watch(chatRowRevisionProvider);
     final attachEnabled =
         ref.watch(uploadAvailableProvider(widget.chatJid)).value ?? false;
     final chatRow = ref.watch(conversationProvider(widget.chatJid));
@@ -2868,7 +2862,6 @@ class _ChatPageState extends ConsumerState<_ChatContent>
           onReplyTap: _jumpToReply,
           onForwardTap: (jid, roomStanzaId) =>
               unawaited(_openForwardOrigin(jid, roomStanzaId: roomStanzaId)),
-          bubbleStyle: appearance.bubble,
           isGroup: ui.isGroup,
           groupReads: ui.isGroup && (_vm.isMatrix || ui.mucEncryptable),
           room: ui.room,
@@ -2991,12 +2984,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       fit: StackFit.expand,
       children: [
         ChatWallpaper(
-          chatJid: _peerJid,
-          appearance: appearance,
+          chat: _chatRef,
           base: scheme.surface,
           accent: scheme.primary,
-          imageEpoch: backgroundEpoch,
-          child: const SizedBox.expand(),
         ),
         content,
       ],

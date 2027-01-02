@@ -34,5 +34,6 @@ const bytesPerMb = 1024 * 1024;
 const maxCacheLimitMb = 0x1fffffffffffff ~/ bytesPerMb;
 const avatarThumbnailSide = 128;
 
-/// Longest edge of a stored chat background, in pixels.
+/// Bound display memory independently of the encrypted, unmodified original.
 const kBackgroundMaxSide = 1920;
+const kBackgroundMaxBytes = 24 * bytesPerMb;

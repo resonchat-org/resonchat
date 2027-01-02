@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/account/account_hub.dart';
@@ -21,6 +22,7 @@ import 'package:resonchat/domain/conversation/visibility.dart';
 import 'package:resonchat/domain/messaging/outgoing_message.dart';
 import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
+import 'package:resonchat/media/wallpaper_image.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/global/stored_account.dart';
@@ -55,6 +57,9 @@ import 'package:resonchat/ui_features/accounts/account_filter_overlay.dart';
 import 'package:resonchat/ui_features/accounts/account_tile.dart';
 import 'package:resonchat/ui_features/accounts/desktop_account_menu.dart';
 import 'package:resonchat/ui_features/accounts/xmpp/account_profile_page.dart';
+import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
+import 'package:resonchat/ui_features/chat/appearance/chat_wallpaper.dart';
+import 'package:resonchat/ui_features/chat/appearance/wallpaper_preferences.dart';
 import 'package:resonchat/ui_features/chat/chat_page.dart';
 import 'package:resonchat/ui_features/chat/composer/chat_composer_panel.dart';
 import 'package:resonchat/ui_features/chat/composer/chat_input_bar.dart';
@@ -68,8 +73,12 @@ import 'package:resonchat/ui_features/contacts/contacts_page.dart';
 import 'package:resonchat/ui_features/contacts/contacts_tiles.dart';
 import 'package:resonchat/ui_features/contacts/desktop_contacts.dart';
 import 'package:resonchat/ui_features/contacts/groups_bookmarks_page.dart';
+import 'package:resonchat/ui_features/contacts/xmpp/contact_profile_page.dart';
 import 'package:resonchat/ui_features/home/home_shell.dart';
 import 'package:resonchat/ui_features/pending/pending_requests_page.dart';
+import 'package:resonchat/ui_features/profile/chat_profile_sections.dart';
+import 'package:resonchat/ui_features/room/xmpp/room_profile_page.dart';
+import 'package:resonchat/ui_features/settings/wallpaper_settings.dart';
 
 class _OfflineXmpp extends XmppProtocol {
   _OfflineXmpp() : super(wakeScheduler: NoopWakeScheduler());
@@ -151,6 +160,10 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('com.llfbandit.app_links/events'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -203,6 +216,117 @@ void main() {
     await expectChatClosed(tester, db);
     expect(accountHub.accounts, isEmpty);
   }
+
+  for (final group in [false, true]) {
+    testWidgets(
+      'XMPP details offer notifications without chat appearance (group: $group)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(440, 2600);
+        addTearDown(tester.view.reset);
+        await mount(tester, const SizedBox.shrink(), openAccount: true);
+        if (group) {
+          await accountHub
+              .database(account.id)
+              .conversationsDao
+              .upsertChat('peer@example.org', isGroup: true);
+        }
+        final profile = group
+            ? const RoomProfilePage(chatJid: chatKey)
+            : const XmppContactProfilePage(chatJid: chatKey);
+        Navigator.of(tester.element(find.byType(Scaffold)))
+            .push(MaterialPageRoute<void>(builder: (_) => profile));
+        await tester.pumpAndSettle();
+        final l = tester.element(find.byWidget(profile)).l10n;
+        expect(find.byType(ChatNotifySection), findsOneWidget);
+        expect(find.text(l.appearance), findsNothing);
+        expect(find.text(l.appearanceBackground), findsNothing);
+        expect(find.byType(WallpaperSetting), findsNothing);
+        expect(find.text('Bubble shape'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'live wallpaper effects stay behind the transcript and composer',
+    (tester) async {
+      final bytes = img.encodePng(img.Image(width: 24, height: 32));
+      const photo = ChatAppearance(
+        wallpaper: Wallpaper.custom,
+        imageSlot: 0,
+        blur: 12,
+        filter: WallpaperFilter.theme,
+        strength: .25,
+      );
+      final container = await mount(
+        tester,
+        const HomeShell(),
+        openAccount: true,
+        overrides: [
+          wallpaperBytesProvider(photo.imageKey!).overrideWith((_) => bytes),
+        ],
+      );
+      final db = accountHub.database(account.id);
+      await db.conversationsDao.setChatAppearance('peer@example.org', '11');
+      await db.messagesDao.insertMessageRow(
+        MessagesCompanion.insert(
+          chatJid: 'peer@example.org',
+          sender: 'me',
+          body: 'hello',
+          incoming: false,
+        ),
+      );
+      openChat(tester.element(find.byType(HomeShell)), chatKey);
+      await tester.pumpAndSettle();
+      final wallpaper = find.byType(WallpaperSurface);
+      expect(
+        tester.widget<WallpaperSurface>(wallpaper).appearance.wallpaper,
+        Wallpaper.none,
+      );
+      await tester.runAsync(
+        () => precacheImage(wallpaperPhoto(bytes), tester.element(wallpaper)),
+      );
+      await globalDatabase.preferencesDao.setString(
+        prefChatWallpaperKey,
+        photo.toPreference(),
+      );
+      container.invalidate(globalWallpaperProvider);
+      await tester.pumpAndSettle();
+      final surface = tester.widget<WallpaperSurface>(wallpaper);
+      expect(surface.bytes, same(bytes));
+      final tint = tester.widget<ColorFiltered>(
+        find.descendant(of: wallpaper, matching: find.byType(ColorFiltered)),
+      );
+      expect(
+        tint.colorFilter,
+        ColorFilter.mode(
+          surface.accent.withValues(alpha: .25),
+          BlendMode.srcATop,
+        ),
+      );
+      for (final type in [ImageFiltered, ColorFiltered]) {
+        expect(
+          find.descendant(of: wallpaper, matching: find.byType(type)),
+          findsOneWidget,
+        );
+        for (final foreground in [MessageBubble, ChatInputBar]) {
+          expect(find.byType(foreground), findsOneWidget);
+          expect(
+            find.ancestor(
+              of: find.byType(foreground),
+              matching: find.byType(type),
+            ),
+            findsNothing,
+          );
+        }
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }),
+  );
 
   testWidgets(
     'XMPP account actions open the shared block list with stored entries',

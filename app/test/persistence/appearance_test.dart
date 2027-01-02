@@ -8,7 +8,8 @@ import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 
 void main() {
-  group('storage', () {
+  group('legacy conversation storage', () {
+    // The legacy column remains intact for older clients and imports.
     late AccountDatabase db;
     setUp(() => db = AccountDatabase(NativeDatabase.memory()));
     tearDown(() => db.close());
@@ -26,14 +27,12 @@ void main() {
       expect(await appearanceOf('a@example.org'), '');
     });
 
-    test('round trips', () async {
+    test('legacy patterns stay stored but display as plain', () async {
       await db.conversationsDao.upsertChat('a@example.org');
-      const a = ChatAppearance(wallpaper: Wallpaper.stripes);
-      await db.conversationsDao.setChatAppearance('a@example.org', a.encode());
-      expect(
-        ChatAppearance.decode(await appearanceOf('a@example.org')).wallpaper,
-        Wallpaper.stripes,
-      );
+      await db.conversationsDao.setChatAppearance('a@example.org', '41');
+      final raw = await appearanceOf('a@example.org');
+      expect(raw, '41');
+      expect(ChatAppearance.decode(raw).wallpaper, Wallpaper.none);
     });
 
     test('is per conversation', () async {
@@ -44,10 +43,10 @@ void main() {
     });
 
     test('can be set before the conversation has a row', () async {
-      await db.conversationsDao.setChatAppearance('new@example.org', '11');
+      await db.conversationsDao.setChatAppearance('new@example.org', '61');
       expect(
         ChatAppearance.decode(await appearanceOf('new@example.org')).wallpaper,
-        Wallpaper.dots,
+        Wallpaper.custom,
       );
     });
 

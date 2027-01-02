@@ -13,6 +13,7 @@ import 'package:resonchat/protocols/xmpp/stickers/stickers.dart'
     show kStickerSendMaxBytes;
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_features/chat/media/crop_selection.dart';
+import 'package:resonchat/ui_features/chat/media/photo_transform.dart';
 
 enum PhotoQuality { original, high, small }
 
@@ -236,7 +237,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
             children: [
               if (selection != null) Text(l.photoCropHint),
               _PhotoCanvas(
-                bytes: preview.bytes,
+                image: _photoPreview(preview.bytes),
                 selection: selection,
                 onChanged: (rect) => setState(() => selection = rect),
                 overlay: GestureDetector(
@@ -376,14 +377,73 @@ class _Stroke extends CustomPainter {
 PhotoEdit _crop(Rect rect) =>
     (tool: PhotoTool.crop, points: [rect.topLeft, rect.bottomRight]);
 
+/// Edit only the normalized crop. Keep the source for later adjustments.
+Future<Rect?> showPhotoCropSelection(
+  BuildContext context,
+  ImageProvider image,
+  Rect initial, {
+  required PhotoTransform transform,
+  required Widget Function(Rect selection) preview,
+}) {
+  var selection = initial;
+  final l = context.l10n;
+  return showAdaptiveForm<Rect>(
+    context: context,
+    size: FormSize.large,
+    builder: (ctx) => StatefulBuilder(
+      builder: (_, update) => AdaptiveDialog(
+        title: Text(l.photoCrop),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(l.photoCropHint),
+            const SizedBox(height: 12),
+            _PhotoCanvas(
+              image: image,
+              transform: transform,
+              selection: selection,
+              onChanged: (rect) => update(() => selection = rect),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 96,
+              child: preview(selection),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => update(() => selection = CropSelection.full),
+            child: Text(l.reset),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, selection),
+            child: Text(l.photoApply),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+ResizeImage _photoPreview(Uint8List bytes) =>
+    ResizeImage(MemoryImage(bytes), width: 1000);
+
 class _PhotoCanvas extends StatefulWidget {
   const _PhotoCanvas({
-    required this.bytes,
+    required this.image,
     required this.selection,
     required this.onChanged,
+    this.transform = const PhotoTransform(),
     this.overlay,
   });
-  final Uint8List bytes;
+  final ImageProvider image;
+  final PhotoTransform transform;
   final Rect? selection;
   final ValueChanged<Rect> onChanged;
   final Widget? overlay;
@@ -410,7 +470,7 @@ class _PhotoCanvasState extends State<_PhotoCanvas> {
   @override
   void didUpdateWidget(_PhotoCanvas oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.bytes != widget.bytes) {
+    if (oldWidget.image != widget.image) {
       _release();
       _resolve();
     }
@@ -418,10 +478,7 @@ class _PhotoCanvasState extends State<_PhotoCanvas> {
 
   void _resolve() {
     _failed = false;
-    _stream = ResizeImage(
-      MemoryImage(widget.bytes),
-      width: 1000,
-    ).resolve(ImageConfiguration.empty);
+    _stream = widget.image.resolve(ImageConfiguration.empty);
     _stream.addListener(_listener);
   }
 
@@ -449,17 +506,22 @@ class _PhotoCanvasState extends State<_PhotoCanvas> {
     if (_failed) return const Icon(Icons.broken_image);
     final image = _image?.image;
     if (image == null) return const LinearProgressIndicator();
+    final size = Size(image.width.toDouble(), image.height.toDouble());
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * .42,
         ),
         child: AspectRatio(
-          aspectRatio: image.width / image.height,
+          aspectRatio: widget.transform.oriented(size).aspectRatio,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              RawImage(image: image, fit: BoxFit.contain),
+              widget.transform.apply(
+                RawImage(image: image, fit: BoxFit.contain),
+                size,
+                widget.selection ?? CropSelection.full,
+              ),
               if (widget.selection case final rect?)
                 CropSelection(selection: rect, onChanged: widget.onChanged)
               else
@@ -548,7 +610,7 @@ class _StickerCropEditorState extends State<StickerCropEditor> {
           AbsorbPointer(
             absorbing: busy,
             child: _PhotoCanvas(
-              bytes: widget.bytes,
+              image: _photoPreview(widget.bytes),
               selection: selection,
               onChanged: (rect) => setState(() => selection = rect),
             ),

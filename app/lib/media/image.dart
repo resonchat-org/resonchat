@@ -67,6 +67,9 @@ class DisplayImage extends MemoryImage {
   static final _previews =
       Expando<({DisplayImage? thumbnail, DisplayImage? detail, Size source})>();
 
+  /// Available once the decoder has read the header, without another decode.
+  Size? get sourceSize => _previews[bytes]?.source;
+
   DisplayImage? get cachedPreview {
     final cached = _previews[bytes];
     if (cached == null) return null;

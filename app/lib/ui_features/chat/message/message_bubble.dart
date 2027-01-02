@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Chat bubble translated from Telegram for Android's `ChatMessageCell`
-// (GPL-2.0-or-later): rounded body with a corner tail, timestamp sitting
+// (GPL-2.0-or-later): rounded body, timestamp sitting
 // on the same baseline as the text, and read receipts. Colours come from
 // the theme.
 
@@ -29,7 +29,6 @@ import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
-import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/location/location_preview.dart';
 import 'package:resonchat/ui_features/chat/media/media_attachment.dart';
 import 'package:resonchat/ui_features/chat/message/link_preview_card.dart';
@@ -66,93 +65,23 @@ String _attachmentCaption(ChatMessage message, String text) {
   return text;
 }
 
-/// Paints a rounded rectangle whose one corner is squared off, forming the
-/// tail that points at the sender.
 class _BubblePainter extends CustomPainter {
-  _BubblePainter({
-    required this.color,
-    required this.side,
-    required this.tail,
-    required this.style,
-  });
-
+  const _BubblePainter(this.color);
   final Color color;
-  final BubbleSide side;
-  final double tail;
-  final BubbleStyle style;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final mine = side == BubbleSide.outgoing;
-    // Rounded bubbles are Telegram's tail-free capsule; square is the flat
-    // system row. Only the asymmetric style borrows the pointed corner.
-    final tailSize = style == BubbleStyle.asymmetric ? tail : 0.0;
-    final radii = bubbleRadii(style, mine);
-
-    final path = Path();
-    if (tailSize <= 0) {
-      path.addRRect(
-        RRect.fromRectAndCorners(
-          Offset.zero & size,
-          topLeft: radii.topLeft,
-          topRight: radii.topRight,
-          bottomLeft: radii.bottomLeft,
-          bottomRight: radii.bottomRight,
-        ),
-      );
-      canvas.drawPath(path, Paint()..color = color);
-      return;
-    }
-    if (mine) {
-      // Tail at bottom-right. The two corners on the right take the "rounded"
-      // radius and the two on the left the "square" one, so the pointed corner
-      // is the one nearest the other party.
-      final rt = radii.topRight.x;
-      final lt = radii.topLeft.x;
-      path
-        ..moveTo(lt, 0)
-        ..lineTo(size.width - rt, 0)
-        ..arcToPoint(Offset(size.width, rt), radius: Radius.circular(rt))
-        ..lineTo(size.width, size.height - tailSize)
-        ..lineTo(size.width - tailSize, size.height)
-        ..lineTo(radii.bottomLeft.x, size.height)
-        ..arcToPoint(
-          Offset(0, size.height - radii.bottomLeft.x),
-          radius: Radius.circular(radii.bottomLeft.x),
-        )
-        ..lineTo(0, lt)
-        ..arcToPoint(Offset(lt, 0), radius: Radius.circular(lt))
-        ..close();
-    } else {
-      // Mirror of the outgoing path: tail at bottom-left.
-      final rt = radii.topRight.x;
-      final lt = radii.topLeft.x;
-      final br = radii.bottomRight.x;
-      path
-        ..moveTo(lt, 0)
-        ..lineTo(size.width - rt, 0)
-        ..arcToPoint(Offset(size.width, rt), radius: Radius.circular(rt))
-        ..lineTo(size.width, size.height - br)
-        ..arcToPoint(
-          Offset(size.width - br, size.height),
-          radius: Radius.circular(br),
-        )
-        ..lineTo(tailSize, size.height)
-        ..lineTo(0, size.height - tailSize)
-        ..lineTo(0, lt)
-        ..arcToPoint(Offset(lt, 0), radius: Radius.circular(lt))
-        ..close();
-    }
-
-    canvas.drawPath(path, Paint()..color = color);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Offset.zero & size,
+        const Radius.circular(AppDimens.bubbleRadius),
+      ),
+      Paint()..color = color,
+    );
   }
 
   @override
-  bool shouldRepaint(_BubblePainter old) =>
-      old.color != color ||
-      old.side != side ||
-      old.tail != tail ||
-      old.style != style;
+  bool shouldRepaint(_BubblePainter old) => old.color != color;
 }
 
 /// One message row: optional sender name (group chats), the bubble, and
@@ -172,7 +101,6 @@ class MessageBubble extends StatelessWidget {
     this.edited = false,
     this.selected = false,
     this.selectionMode = false,
-    this.bubbleStyle = BubbleStyle.rounded,
     this.mine = false,
     this.readFraction,
     this.onReadRing,
@@ -279,9 +207,6 @@ class MessageBubble extends StatelessWidget {
 
   /// This message is part of the current selection.
   final bool selected;
-
-  /// Corner shape, from this conversation's appearance setting.
-  final BubbleStyle bubbleStyle;
 
   /// The chat is in selection mode.
   ///
@@ -485,14 +410,7 @@ class MessageBubble extends StatelessWidget {
       builder: (context) {
         bubbleContext = context;
         return CustomPaint(
-          painter: unframed
-              ? null
-              : _BubblePainter(
-                  color: colors.background,
-                  side: side,
-                  tail: AppDimens.bubbleTailSize,
-                  style: bubbleStyle,
-                ),
+          painter: unframed ? null : _BubblePainter(colors.background),
           child: Padding(
             padding: bubblePadding,
             child: IntrinsicWidth(

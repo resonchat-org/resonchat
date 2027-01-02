@@ -6,14 +6,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:resonchat/domain/conversation/chat_ref.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/domain/conversation/notify_mode.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
-import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chats/notify_mode.dart';
 import 'package:resonchat/ui_features/profile/conversation_preferences.dart';
 
@@ -207,51 +205,4 @@ class ChatNotifySection extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Wallpaper / bubble shape (moved here from the chat AppBar palette).
-class ChatAppearanceSection extends ConsumerWidget {
-  const ChatAppearanceSection({super.key, required this.chatJid});
-
-  final String chatJid;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ChatProfileSectionTitle(l10n.appearance),
-        ListTile(
-          leading: const Icon(Icons.palette_outlined),
-          title: Text(l10n.appearance),
-          subtitle: Text(l10n.appearanceBackground),
-          onTap: () => openChatAppearanceSheet(context, ref, chatJid),
-        ),
-      ],
-    );
-  }
-}
-
-/// Opens the per-chat appearance sheet (wallpaper + bubble shape).
-void openChatAppearanceSheet(
-  BuildContext context,
-  WidgetRef ref,
-  String chatJid,
-) {
-  final appearance =
-      ref.read(chatAppearanceProvider(chatJid)).value ?? const ChatAppearance();
-  final bare = ChatRef.tryParse(chatJid)!.conversationId;
-  unawaited(
-    showAdaptivePanel<void>(
-      context: context,
-      size: FormSize.large,
-      title: context.l10n.appearance,
-      builder: (_) => AppearancePicker(
-        chatJid: bare,
-        initial: appearance,
-        onChanged: (next) => unawaited(setChatAppearance(ref, chatJid, next)),
-      ),
-    ),
-  );
 }

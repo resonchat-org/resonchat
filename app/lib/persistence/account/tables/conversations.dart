@@ -20,12 +20,8 @@ class Chats extends Table {
   DateTimeColumn get lastActivity =>
       dateTime().withDefault(currentDateAndTime)();
 
-  /// Serialised [ChatAppearance] for this conversation, or empty for the
-  /// default.
-  ///
-  /// Per conversation rather than global, because that is the setting people
-  /// actually use: one person whose bubbles you want to tell apart at a glance.
-  /// A single global setting would be a settings screen with nothing in it.
+  /// Legacy wallpaper and bubble indices. Only photos are used until the
+  /// user saves an app-wide choice. Do not rewrite old rows.
   TextColumn get appearance => text().withDefault(const Constant(''))();
 
   /// Pinned to the top of the chat list.

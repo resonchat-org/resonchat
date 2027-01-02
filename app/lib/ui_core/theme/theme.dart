@@ -287,7 +287,6 @@ class AppDimens {
   const AppDimens._();
 
   static const double bubbleRadius = 18;
-  static const double bubbleTailSize = 6;
   static const double bubblePaddingH = 10;
   static const double bubblePaddingV = 7;
 

@@ -55,6 +55,7 @@ import 'package:resonchat/ui_features/settings/settings_viewmodel.dart';
 import 'package:resonchat/ui_features/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui_features/settings/storage_page.dart';
 import 'package:resonchat/ui_features/settings/translation_settings_sheet.dart';
+import 'package:resonchat/ui_features/settings/wallpaper_settings.dart';
 import 'package:resonchat/untracker/prefs.dart';
 
 /// Application settings and account-independent preferences.
@@ -290,6 +291,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             l.themeMode,
             l.themeModeDark,
             l.themeModeLight,
+            l.appearanceBackground,
+            l.wallpaperBlur,
+            l.wallpaperFilter,
             l.textSize,
             l.language,
           ],
@@ -535,6 +539,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             );
           },
         ),
+        const WallpaperSetting(),
         const _TextSizeSetting(),
         Consumer(
           builder: (context, ref, _) {

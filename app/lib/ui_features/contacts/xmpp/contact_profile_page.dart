@@ -4,7 +4,7 @@
 // Contact profile page.
 //
 // Reached from the chat AppBar ⋮. Answers who this account is, subscription,
-// appearance, and fingerprint / verification details.
+// and fingerprint / verification details.
 //
 // Everything here is read from real state. A page that shows plausible
 // values is worse than one that shows nothing.
@@ -292,7 +292,6 @@ class XmppContactProfilePage extends ConsumerWidget {
           ChatEncryptionSection(chatJid: chatJid),
           XmppNotifySection(chatJid: chatJid),
           ChatRecentThreadsSection(chatJid: chatJid),
-          ChatAppearanceSection(chatJid: chatJid),
         ]),
         PageSection.list(l10n.actions, Icons.more_horiz, [
           if (chat?.isGroup != true)
