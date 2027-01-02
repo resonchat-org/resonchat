@@ -537,6 +537,9 @@ class ConversationsDao extends DatabaseAccessor<AccountDatabase> {
       await attachedDatabase.metadataDao.deleteMetaValue('request:$chatJid');
       await attachedDatabase.metadataDao.deleteMetaValue('trusted:$chatJid');
       await attachedDatabase.metadataDao.deleteMetaValue('read_topic:$chatJid');
+      await attachedDatabase.translationsDao.clearChatTranslationChoice(
+        chatJid,
+      );
       final result = await attachedDatabase.messagesDao.clearChatMessages(
         chatJid,
       );

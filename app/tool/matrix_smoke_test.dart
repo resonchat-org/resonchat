@@ -361,20 +361,22 @@ void main() {
       expect(security.scheme, EncryptionScheme.megolm);
       expect(security.decryptionFailed, isFalse);
       server.encrypted = null;
-      await db.translationsDao.setChatAutoTranslate(
-        chatJid: room.id,
-        lang: 'en',
-      );
+      await db
+          .into(db.chatTranslateSettings)
+          .insert(
+            ChatTranslateSettingsCompanion.insert(chatJid: room.id, lang: 'en'),
+          );
       final english = lookupAppLocalizations(const Locale('en'));
-      final failed = await MatrixMessaging(session, room.id).sendText(
-        'do not send',
+      var queued = false;
+      final sent = await MatrixMessaging(session, room.id).sendText(
+        'send original text',
         l10n: english,
-        onQueued: () =>
-            fail('Translation failure must not queue original text'),
+        onQueued: () => queued = true,
       );
-      expect(failed.failureReason, english.translationNotConfigured);
-      expect(server.encrypted, isNull);
-      // Forwarding and auto-replies bypass the composer translation setting.
+      expect(sent.sent, isTrue, reason: sent.failureReason);
+      expect(queued, isTrue);
+      expect(server.encrypted, isNotNull);
+      // Forwarding and auto-replies do not depend on legacy translation settings.
       expect(
         await session.messaging(room.id).forward([
           message,
@@ -423,10 +425,6 @@ void main() {
       expect(automatic.text, 'away');
 
       // Unlike live replies, scheduled text remains a regular Matrix message.
-      await db.translationsDao.setChatAutoTranslate(
-        chatJid: room.id,
-        lang: null,
-      );
       var now = DateTime.utc(2026, 1, 2);
       final box = Outbox(MatrixDelivery(session), db, now: () => now);
       try {

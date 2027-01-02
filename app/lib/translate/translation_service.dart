@@ -7,6 +7,7 @@ import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/translate/deepl_engine.dart';
 import 'package:resonchat/translate/libretranslate_engine.dart';
 import 'package:resonchat/translate/offline_translator_engine.dart';
+import 'package:resonchat/translate/openai_translation_engine.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 
@@ -20,9 +21,15 @@ class TranslationService {
   /// Whether prefs look usable enough to attempt a request.
   bool isConfigured(TranslationPrefs prefs) {
     return switch (prefs.engine) {
-      TranslationEngineId.libreTranslate => prefs.baseUrl.trim().isNotEmpty,
       TranslationEngineId.deepL => prefs.apiKey.trim().isNotEmpty,
+      TranslationEngineId.libreTranslate => prefs.baseUrl.trim().isNotEmpty,
       TranslationEngineId.offlineTranslator => offlineTranslatorSupported,
+      TranslationEngineId.openAiChatCompletions ||
+      TranslationEngineId.openAiResponses => OpenAiTranslationConfig(
+        baseUrl: prefs.baseUrl,
+        model: prefs.model,
+        apiKey: prefs.apiKey,
+      ).isValid,
     };
   }
 
@@ -40,6 +47,7 @@ class TranslationService {
     String text, {
     required TranslationPrefs prefs,
     required String targetLang,
+    String sourceLang = 'auto',
   }) async {
     if (!isConfigured(prefs)) {
       throw StateError('translation_not_configured');
@@ -52,6 +60,16 @@ class TranslationService {
     try {
       final engine = switch (prefs.engine) {
         TranslationEngineId.offlineTranslator => OfflineTranslatorEngine(),
+        TranslationEngineId.openAiChatCompletions ||
+        TranslationEngineId.openAiResponses => OpenAiTranslationEngine(
+          id: prefs.engine,
+          config: OpenAiTranslationConfig(
+            baseUrl: prefs.baseUrl,
+            model: prefs.model,
+            apiKey: prefs.apiKey,
+          ),
+          client: client = _clientFactory(),
+        ),
         TranslationEngineId.libreTranslate => LibreTranslateEngine(
           baseUrl: prefs.baseUrl,
           apiKey: prefs.apiKey,
@@ -63,7 +81,11 @@ class TranslationService {
           client: client = _clientFactory(),
         ),
       };
-      return await engine.translate(text: text, targetLang: target);
+      return await engine.translate(
+        text: text,
+        targetLang: target,
+        sourceLang: sourceLang,
+      );
     } finally {
       client?.close();
     }

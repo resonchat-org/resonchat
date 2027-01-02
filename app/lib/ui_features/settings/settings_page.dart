@@ -28,7 +28,7 @@ import 'package:resonchat/state/chat_preferences.dart';
 import 'package:resonchat/state/conversation.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/state/xmpp/encryption.dart';
-import 'package:resonchat/translate/translation_engine.dart';
+import 'package:resonchat/translate/translation_labels.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
@@ -917,9 +917,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final l10n = context.l10n;
     final prefs = _translationPrefs;
     final service = prefs != null && translationService.isConfigured(prefs)
-        ? (prefs.engine == TranslationEngineId.libreTranslate
-              ? prefs.baseUrl.trim()
-              : translationEngineLabel(l10n, prefs.engine))
+        ? translationEngineLabel(l10n, prefs.engine)
         : null;
     return ListTile(
       leading: const Icon(Icons.translate),

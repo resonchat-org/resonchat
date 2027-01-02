@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/conversation/local_nickname.dart';
 import 'package:resonchat/state/providers.dart';
-import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 
 /// How [chatKey] looks: wallpaper, bubble shape, accent.
@@ -47,26 +46,4 @@ Future<void> setChatAppearance(
   final r = localChat(chatKey);
   await r.db.conversationsDao.setChatAppearance(r.id, appearance?.encode());
   if (ref.context.mounted) ref.read(chatRowRevisionProvider.notifier).state++;
-}
-
-/// Auto-translate target language for one conversation.
-final chatAutoTranslateProvider = FutureProvider.autoDispose
-    .family<ChatAutoTranslate, String>((ref, chatKey) async {
-      final r = localChat(chatKey);
-      final stored = await r.db.translationsDao.chatAutoTranslate(r.id);
-      return ChatAutoTranslate(lang: stored);
-    });
-
-/// Stores [setting] for [chatKey]. [ChatAutoTranslate.off] clears it.
-Future<void> setChatAutoTranslateSetting(
-  WidgetRef ref,
-  String chatKey,
-  ChatAutoTranslate setting,
-) async {
-  final r = localChat(chatKey);
-  await r.db.translationsDao.setChatAutoTranslate(
-    chatJid: r.id,
-    lang: setting.lang,
-  );
-  if (ref.context.mounted) ref.invalidate(chatAutoTranslateProvider(chatKey));
 }

@@ -171,18 +171,38 @@ WebRTC calls can bypass your proxy and expose your IP address.
 Keep calls disabled if you need all traffic to go through the proxy.
 :::
 
-## Translate outgoing messages
+## Translate a message
 
-1. Open **Settings → Message translation**. Choose an engine and supply its
-   connection details. Android can also use the installed Offline Translator app.
-2. Select **Test connection**, then save the settings.
-3. In the conversation, open **Auto-translate**, choose **Target language** and
-   enable **Translate outgoing messages**.
+1. Open **Settings → Connection → Message translation** and choose a service:
+   - **DeepL**: enter your API key.
+   - **LibreTranslate**: enter your server URL and an API key if required.
+   - **OpenAI Chat Completions** or **OpenAI Responses**: choose the protocol your
+     service implements and enter its model name. Leave the API root blank and
+     enter an API key for OpenAI, or set the API root of a compatible service
+     (including its version prefix if needed) and enter a key if it requires one.
+   - **Offline Translator**: install the separate Android app.
+2. Test the service, then save your settings.
+3. In a chat, open the menu for a message and choose **Translate**. The
+   translation appears below the message in your interface language.
 
-Outgoing translation starts off disabled for each conversation. Online engines
-receive your original text **before encryption**. Only the translation goes to
-the chat. Your device keeps the original under the message bubble.
-If translation fails, the message stays unsent.
+Remote translation services receive the original text of messages you choose to
+translate, including decrypted text. OpenAI-compatible services may charge for usage.
+Translating a message does not change what you send.
+
+When a received message appears to be entirely in another language, a translation
+bar appears under the chat header. Detection runs on your device. It compares
+writing systems, so it may miss languages that share a script.
+
+Select **Auto-translate to English?** (or the equivalent in your interface
+language) to turn translation on for this chat. If prompted, configure a service
+first, then select the bar again. Once you confirm, the service receives eligible
+messages as they appear on screen, including older messages you scroll to. The
+choice is remembered for this chat. Changing services requires a new confirmation.
+
+Choose **Show original** to stop and hide automatic translations. Manual and
+sender-provided translations remain. Choose **⋯ → Hide translation bar** to stop
+and dismiss the bar for this chat. Use **Undo** or **Show translation bar** in
+the chat header to bring it back without switching automatic translation on.
 
 ## Set up automatic replies
 

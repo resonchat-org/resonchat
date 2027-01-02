@@ -22,12 +22,12 @@ ResonChat is a Flutter chat client for **XMPP and Matrix**. Keep accounts on bot
 
 ## Features
 
-- **Messaging** · Search messages, save drafts, reply, forward, follow threads and share photos, files and voice messages.
+- **Messaging** · Search and translate individual messages, save drafts, reply, forward, follow threads and share photos, files and voice messages.
 - **Calls** · Opt in under Settings → Privacy for one-to-one XMPP voice calls and MatrixRTC voice and video calls in direct messages and groups. WebRTC may bypass your proxy and reveal your IP address.
 - **People and groups** · Find group chats in bookmarks, review invitations and verification requests together, and manage members using each network’s permissions.
 - **XMPP** · Use rosters, MUC group chats, MAM history sync, Conversations-compatible OMEMO and experimental PQ-OMEMO with compatible devices.
 - **Matrix** · Use encrypted rooms, verify devices, recover keys, browse public rooms, review join requests and organize rooms into Spaces.
-- **Automation and networking** · Set up automatic replies for direct chats, enable translation per conversation or configure a shared SOCKS5 proxy on native platforms.
+- **Automation and networking** · Set up automatic replies for direct chats or configure a shared SOCKS5 proxy on native platforms.
 
 ## Install
 
@@ -82,7 +82,7 @@ Preview APKs use debug signing keys. Android rejects updates signed with a diffe
 2. Start a direct chat from contacts or join a room by address. Add and enable another account in the account list to use both at once.
 3. Check encryption in conversation details. On a new Matrix device, use the account page to verify the device and restore an existing key backup. For XMPP, check which encryption methods the other devices support.
 
-Pre-send translation is off by default. If you choose an online engine, the translation service receives the original text before encryption.
+Online translation services receive the original text of messages you select. If you enable auto-translation for a chat, the service also receives eligible incoming messages as you view them, including decrypted messages and older messages you scroll to.
 
 ## Development
 

@@ -75,6 +75,7 @@ void main() {
       expect(thread.quotedById['outside'], list.first);
       expect(thread.messageForFocus('inside'), list.last);
       expect(thread.locate('inside').index, 1);
+      expect(thread.messagesInViewport([0, 1]), [list.last]);
     },
   );
 
@@ -103,6 +104,8 @@ void main() {
     expect(snapshot().readThrough((atEnd: false, indices: [0])), list[1]);
     expect(thread.readThrough((atEnd: false, indices: [1])), isNull);
     expect(thread.readThrough((atEnd: false, indices: [1, 2])), list.first);
+    expect(thread.messagesInViewport([0, 1, 2]), [list[1], list.first]);
+    expect(thread.messagesInViewport([1]), isEmpty);
   });
 
   test('quotes prefer IDs and require a unique text match', () async {

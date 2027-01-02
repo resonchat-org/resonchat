@@ -45,6 +45,16 @@ class Transcript {
   late final unreadIndex = unreadDividerIndexIn(rows);
   late final quotedById = _indexQuotes();
 
+  /// Convert reverse-list indices without including prefetch rows, notices,
+  /// or messages outside the current thread.
+  Iterable<ChatMessage> messagesInViewport(List<int> indices) sync* {
+    for (final index in indices) {
+      if (index < 0 || index >= rows.length) return;
+      final message = rows[rows.length - 1 - index].message;
+      if (message != null) yield message;
+    }
+  }
+
   /// At the true end only, include messages with no row of their own. A
   /// locked thread still advances the conversation cursor, never a separate
   /// thread cursor, and cannot acknowledge a newer hidden thread.
@@ -53,12 +63,7 @@ class Transcript {
     if (viewport.atEnd && source.thread == null) {
       return source.messages.lastOrNull;
     }
-    for (final index in viewport.indices) {
-      if (index < 0 || index >= rows.length) return null;
-      final message = rows[rows.length - 1 - index].message;
-      if (message != null) return message;
-    }
-    return null;
+    return messagesInViewport(viewport.indices).firstOrNull;
   }
 
   Map<String, ChatMessage> _indexQuotes() {

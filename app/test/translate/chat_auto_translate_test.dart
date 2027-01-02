@@ -6,14 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 
 void main() {
-  test('auto-translate is one language or off', () {
-    const off = ChatAutoTranslate.off;
-    const replace = ChatAutoTranslate(lang: 'ja');
-    expect(off.isOff, isTrue);
-    expect(replace.isOff, isFalse);
-    expect(replace.lang, 'ja');
-  });
-
   test('UI language prefers an exact tag and skips a local original', () {
     const rows = <TranslationDisplayRow>[
       (lang: 'zh-Hans', text: '松', engine: 'A', by: ''),
@@ -55,10 +47,10 @@ void main() {
     expect(
       const BubbleTranslation(
         text: '你好',
-        engine: 'LibreTranslate',
+        engine: 'Offline',
         source: 'Local',
       ).marker,
-      'LibreTranslate(Local)',
+      'Offline(Local)',
     );
     expect(const BubbleTranslation(text: '你好').marker, '');
     expect(const BubbleTranslation(text: '', engine: 'DeepL').isEmpty, isFalse);

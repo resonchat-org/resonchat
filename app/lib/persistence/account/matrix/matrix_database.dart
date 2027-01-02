@@ -146,5 +146,6 @@ class MatrixDatabase extends mx.MatrixSdkDatabase {
     await super.forgetRoom(roomId);
     await store.forgetUpload(roomId);
     await store.db.outboxDao.clearOutbox(roomId);
+    await store.db.translationsDao.clearChatTranslationChoice(roomId);
   });
 }

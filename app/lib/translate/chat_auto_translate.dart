@@ -1,39 +1,14 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Per-conversation auto-translate. Outgoing text is replaced with one
-// translation. The local database keeps the typed original.
+// Translation display helpers and legacy storage markers. Older versions
+// stored outgoing originals as message translations.
 
 final _languageSeparator = RegExp('[-_]');
 String _primaryLanguage(String tag) =>
     tag.trim().toLowerCase().split(_languageSeparator).first;
 
-/// A language the auto-translate picker offers. The label is the language's
-/// own name, so it stays readable when the UI language is the other one.
-class TranslateLanguage {
-  const TranslateLanguage(this.code, this.label);
-
-  final String code;
-  final String label;
-}
-
-const kTranslateLanguages = <TranslateLanguage>[
-  TranslateLanguage('en', 'English'),
-  TranslateLanguage('zh', '中文'),
-  TranslateLanguage('ja', '日本語'),
-  TranslateLanguage('ko', '한국어'),
-  TranslateLanguage('es', 'Español'),
-  TranslateLanguage('fr', 'Français'),
-  TranslateLanguage('de', 'Deutsch'),
-  TranslateLanguage('pt', 'Português'),
-  TranslateLanguage('ru', 'Русский'),
-  TranslateLanguage('ar', 'العربية'),
-  TranslateLanguage('it', 'Italiano'),
-];
-
-/// `message_translations.lang` for the typed text kept under a replaced send.
-///
-/// Not a language tag, so it is not shown as somebody else's translation.
+/// Marker for originals saved by older versions, not a language tag.
 const kLocalOriginalLang = 'original';
 
 /// A detected source language worth storing, or null.
@@ -42,25 +17,6 @@ String? languageTag(String? raw) {
   final primary = _primaryLanguage(raw);
   if (primary.length < 2 || primary == 'auto' || primary == 'und') return null;
   return primary;
-}
-
-String translateLanguageLabel(String code) {
-  for (final lang in kTranslateLanguages) {
-    if (lang.code == code) return lang.label;
-  }
-  return code;
-}
-
-/// What one conversation does with outgoing text. Null [lang] is off.
-class ChatAutoTranslate {
-  const ChatAutoTranslate({this.lang});
-
-  static const off = ChatAutoTranslate();
-
-  /// Target language, a primary tag, or null when off.
-  final String? lang;
-
-  bool get isOff => lang == null || lang!.isEmpty;
 }
 
 /// One stored translation considered for UI display.

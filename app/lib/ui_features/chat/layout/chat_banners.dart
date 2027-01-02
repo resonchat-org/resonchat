@@ -15,6 +15,7 @@ import 'package:resonchat/ui_core/theme/glass_surface.dart';
 import 'package:resonchat/ui_features/calls/call_button.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
 import 'package:resonchat/ui_features/chat/layout/chat_status_banner.dart';
+import 'package:resonchat/ui_features/chat/layout/chat_translation_banner.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 import 'package:resonchat/ui_features/chat/message/loaded_reply_targets.dart';
 import 'package:resonchat/ui_features/chat/xmpp/chat_subscription_banner.dart';
@@ -42,6 +43,7 @@ class ChatBanners extends ConsumerWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        ChatTranslationBanner(chatKey: chat.key),
         PinnedMessageBanner(
           chatKey: chat.key,
           isMatrix: vm.isMatrix,

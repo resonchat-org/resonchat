@@ -8,36 +8,42 @@ import 'package:drift/drift.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/protocols/xmpp/chat/peertrans.dart'
     show prefPeertransAdminsOnlyKey;
+import 'package:resonchat/translate/translation_prefs.dart';
 
 class TranslationsDao extends DatabaseAccessor<AccountDatabase> {
   TranslationsDao(super.db);
 
-  /// Auto-translate target for [chatJid], or null when the feature is off.
-  Future<String?> chatAutoTranslate(String chatJid) async {
-    final setting = await (select(
-      attachedDatabase.chatTranslateSettings,
-    )..where((s) => s.chatJid.equals(chatJid))).getSingleOrNull();
-    final lang = setting?.lang.trim() ?? '';
-    return lang.isEmpty ? null : lang;
+  // The old outbound language setting is neither consent nor a dismissal.
+  String _choiceKey(String chatId) => 'chat_translation:$chatId';
+
+  Future<ChatTranslationChoice> chatTranslationChoice(String chatId) async {
+    final value = await attachedDatabase.metadataDao.metaValue(
+      _choiceKey(chatId),
+    );
+    if (value == 'hidden') return const ChatTranslationChoice.hidden();
+    if (value != null && TranslationPrefs.isValidRevision(value)) {
+      return ChatTranslationChoice.enabled(value);
+    }
+    return const ChatTranslationChoice.ask();
   }
 
-  /// Stores one target language. A null or empty [lang] turns the feature off.
-  Future<void> setChatAutoTranslate({
-    required String chatJid,
-    required String? lang,
-  }) async {
-    final stored = lang?.trim().toLowerCase() ?? '';
-    await transaction(() async {
-      await attachedDatabase.conversationsDao.upsertChat(chatJid);
-      await (delete(
-        attachedDatabase.chatTranslateSettings,
-      )..where((s) => s.chatJid.equals(chatJid))).go();
-      if (stored.isEmpty) return;
-      await into(attachedDatabase.chatTranslateSettings).insert(
-        ChatTranslateSettingsCompanion.insert(chatJid: chatJid, lang: stored),
-      );
-    });
+  Future<void> setChatTranslationChoice(
+    String chatId,
+    ChatTranslationChoice choice,
+  ) {
+    final revision = choice.enabledRevision;
+    final metadata = attachedDatabase.metadataDao;
+    if (choice.isHidden) {
+      return metadata.setMetaValue(_choiceKey(chatId), 'hidden');
+    }
+    if (revision != null && TranslationPrefs.isValidRevision(revision)) {
+      return metadata.setMetaValue(_choiceKey(chatId), revision);
+    }
+    return clearChatTranslationChoice(chatId);
   }
+
+  Future<void> clearChatTranslationChoice(String chatId) =>
+      attachedDatabase.metadataDao.deleteMetaValue(_choiceKey(chatId));
 
   Stream<List<MessageTranslation>> watchMessageTranslations(String chatJid) {
     return (select(

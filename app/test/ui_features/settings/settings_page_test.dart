@@ -105,14 +105,13 @@ void main() {
   );
 
   testWidgets(
-    'translation keys stay with their service and cancel discards edits',
+    'translation settings offer LibreTranslate without reusing the DeepL key',
     (tester) async {
       final prefs = GlobalDatabase(NativeDatabase.memory());
       installGlobalDatabase(prefs);
       addTearDown(prefs.close);
       const saved = TranslationPrefs(
         engine: TranslationEngineId.deepL,
-        baseUrl: 'https://example.org',
         apiKey: 'test-key',
         deepLPro: false,
       );
@@ -134,29 +133,21 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       final l = tester.element(find.text('open')).l10n;
-      Future<void> choose(String name) async {
-        await tester.tap(find.text(l.translationEngine));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(name).last);
-        await tester.pumpAndSettle();
-      }
-
       String key() => tester
           .widget<TextField>(find.byType(TextField).last)
           .controller!
           .text;
       expect(key(), saved.apiKey);
-      await choose(l.translationLibreTranslate);
+      await tester.tap(find.text(l.translationEngine));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.translationLibreTranslate).last);
+      await tester.pumpAndSettle();
+      expect(find.text(l.translationBaseUrl), findsOneWidget);
       expect(key(), isEmpty);
-      await tester.enterText(find.byType(TextField).last, 'local-key');
-      await tester.enterText(
-        find.byType(TextField).first,
-        'https://example.net',
-      );
-      expect(key(), isEmpty);
-      await tester.enterText(find.byType(TextField).first, saved.baseUrl);
-      expect(key(), 'local-key');
-      await choose(l.translationDeepL);
+      await tester.tap(find.text(l.translationEngine));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.translationDeepL).last);
+      await tester.pumpAndSettle();
       expect(key(), saved.apiKey);
       await tester.enterText(find.byType(TextField).last, 'new-key');
       Navigator.of(tester.element(find.text(l.translationEngine))).pop();
@@ -164,6 +155,97 @@ void main() {
       expect(
         (await globalDatabase.preferencesDao.loadTranslation()).apiKey,
         saved.apiKey,
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'saved-key');
+      await tester.tap(find.text(l.save));
+      await tester.pumpAndSettle();
+      expect(
+        (await globalDatabase.preferencesDao.loadTranslation()).apiKey,
+        'saved-key',
+      );
+    },
+  );
+
+  testWidgets(
+    'OpenAI configuration validates and isolates protocol and URL drafts',
+    (tester) async {
+      final db = GlobalDatabase(NativeDatabase.memory());
+      installGlobalDatabase(db);
+      addTearDown(db.close);
+      await db.preferencesDao.saveTranslation(
+        const TranslationPrefs(
+          engine: TranslationEngineId.openAiChatCompletions,
+          apiKey: 'mock-key',
+          model: 'mock-model',
+          deepLPro: false,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showTranslationSettingsSheet(context),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final l = tester.element(find.text('open')).l10n;
+      Finder field(String label) => find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.labelText == label,
+      );
+      String value(String label) =>
+          tester.widget<TextField>(field(label)).controller!.text;
+      Future<void> select(String label) async {
+        await tester.tap(find.text(l.translationEngine));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+      }
+
+      String? keyHint() => tester
+          .widget<TextField>(field(l.translationApiKey))
+          .decoration!
+          .helperText;
+
+      expect(value(l.translationApiKey), 'mock-key');
+      expect(keyHint(), l.translationApiKeyRequired);
+      expect(keyHint(), isNot(contains(l.translationDeepL)));
+      await tester.enterText(
+        field(l.translationBaseUrl),
+        'https://gateway.example/v1',
+      );
+      await tester.pumpAndSettle();
+      expect(value(l.translationApiKey), isEmpty);
+      expect(keyHint(), l.translationApiKeyOptional);
+      await tester.enterText(field(l.translationBaseUrl), '');
+      await tester.pumpAndSettle();
+      expect(value(l.translationApiKey), 'mock-key');
+      await select(l.translationOpenAiResponses);
+      expect(value(l.translationApiKey), isEmpty);
+      expect(value(l.translationOpenAiModel), isEmpty);
+      await tester.ensureVisible(find.text(l.save));
+      await tester.tap(find.text(l.save));
+      await tester.pumpAndSettle();
+      expect(find.text(l.translationOpenAiModelRequired), findsOneWidget);
+      await select(l.translationOpenAiChatCompletions);
+      expect(value(l.translationApiKey), 'mock-key');
+      expect(value(l.translationOpenAiModel), 'mock-model');
+      Navigator.of(tester.element(find.text(l.translationEngine))).pop();
+      await tester.pumpAndSettle();
+      expect(
+        (await db.preferencesDao.loadTranslation()).engine,
+        TranslationEngineId.openAiChatCompletions,
       );
     },
   );

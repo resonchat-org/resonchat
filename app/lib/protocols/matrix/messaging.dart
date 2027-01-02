@@ -22,8 +22,6 @@ import 'package:resonchat/persistence/account/account_database.dart';
 import 'package:resonchat/persistence/account/matrix/matrix_database.dart';
 import 'package:resonchat/protocols/matrix/encryption/megolm.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
-import 'package:resonchat/translate/outgoing_text.dart';
-import 'package:resonchat/translate/translation_service.dart';
 
 abstract interface class MatrixConversation implements MessagingService {
   Future<int> forward(
@@ -162,17 +160,6 @@ class MatrixMessaging implements MatrixConversation, OutgoingTransport {
       if (reply != null && target == null) {
         return ChatSendResult(failureReason: l10n.unknownReason);
       }
-      final prepared = kind != DeliveryKind.message
-          ? OutgoingText(text)
-          : await translationService.prepareOutgoingText(
-              session.store.db,
-              id,
-              text,
-              l10n,
-            );
-      if (prepared.failure case final reason?) {
-        return ChatSendResult(failureReason: reason);
-      }
       if (session.closed) {
         return ChatSendResult(failureReason: l10n.notConnectedTryAgain);
       }
@@ -181,7 +168,7 @@ class MatrixMessaging implements MatrixConversation, OutgoingTransport {
         id,
         token,
         () => room.sendTextEvent(
-          prepared.text,
+          text,
           txid: token,
           // Notices are excluded from inbound reply matching to prevent loops.
           msgtype: kind == DeliveryKind.notice
@@ -206,14 +193,6 @@ class MatrixMessaging implements MatrixConversation, OutgoingTransport {
           queued: await hasLocalEcho(token),
           failureReason: l10n.unknownReason,
         );
-      }
-      // The server already accepted the message. A local caption failure
-      // must not invite the user to resend it.
-      try {
-        await prepared.saveOriginal(session.store.db, id, sent);
-      } catch (error, stack) {
-        Logger('MatrixMessaging')
-            .warning('Saving original text failed', error, stack);
       }
       return const ChatSendResult(sent: true, queued: true);
     } on MatrixNoEligibleDevice {

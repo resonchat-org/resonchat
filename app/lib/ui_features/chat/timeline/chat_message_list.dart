@@ -16,12 +16,14 @@ import 'package:resonchat/protocols/xmpp/muc/occupant_nick.dart';
 import 'package:resonchat/protocols/xmpp/resolve.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
+import 'package:resonchat/translate/translation_labels.dart';
 import 'package:resonchat/ui_core/overlays/adaptive_form.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/calls/call_history_tile.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
+import 'package:resonchat/ui_features/chat/chat_translations.dart';
 import 'package:resonchat/ui_features/chat/composer/chat_nicks.dart';
 import 'package:resonchat/ui_features/chat/matrix/polls_page.dart';
 import 'package:resonchat/ui_features/chat/message/loaded_reply_targets.dart';
@@ -54,10 +56,8 @@ class ChatMessageList extends ConsumerStatefulWidget {
     this.onPrivateAvatar,
     required this.selectionMode,
     required this.selectedIds,
-    required this.translations,
     this.incomingTranslations = const {},
     this.outgoingOriginals = const {},
-    required this.translatingIds,
     required this.unreadDividerKey,
     required this.focusMessageAnchor,
     required this.focusMessageKey,
@@ -132,14 +132,11 @@ class ChatMessageList extends ConsumerStatefulWidget {
   /// The stanza ids currently selected, in the order they were picked.
   final List<String> selectedIds;
 
-  /// In-memory translations for this open chat (stanza id → caption).
-  final Map<String, BubbleTranslation> translations;
-
   /// XEP-0171 / peertrans text already on a stanza, keyed by stanza id.
   ///
   /// Shown without a long-press when the language matches the UI. On a
   /// message this device replaced before sending, the local original wins.
-  /// A manual translation in [translations] wins over both.
+  /// An explicit manual translation wins over both.
   final Map<String, BubbleTranslation> incomingTranslations;
 
   /// Original text of a message this device replaced before sending.
@@ -147,9 +144,6 @@ class ChatMessageList extends ConsumerStatefulWidget {
   /// The bubble is the translation that went out. This line sits where a
   /// translation of somebody else's message would sit.
   final Map<String, String> outgoingOriginals;
-
-  /// Stanza ids currently waiting on a Translate response.
-  final Set<String> translatingIds;
 
   /// Key the unread divider is built with, so the page can scroll to it.
   final GlobalKey unreadDividerKey;
@@ -397,9 +391,6 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
 
     final mergeChrome =
         previousBubble != null && messagesMergeAcrossList(previousBubble, m);
-    final cacheKey = m.eventId.isNotEmpty
-        ? m.eventId
-        : 'body:${m.body.hashCode}';
     final hasForward = m.forwardBody.trim().isNotEmpty;
     final ReplyPresentation reply;
     if (hasForward) {
@@ -448,13 +439,10 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
       highlightNicks: widget.highlightNicks,
       showSenderChrome: !mergeChrome,
       showThreadFeature: widget.showThreadFeature,
-      translation:
-          widget.translations[cacheKey] ??
-          (m.incoming || m.editedAt != null || m.retracted
-              ? widget.incomingTranslations[m.eventId]
-              : _outgoingCaption(widget.outgoingOriginals[m.eventId]) ??
-                    widget.incomingTranslations[m.eventId]),
-      translating: widget.translatingIds.contains(cacheKey),
+      translation: m.incoming || m.editedAt != null
+          ? widget.incomingTranslations[m.eventId]
+          : _outgoingCaption(widget.outgoingOriginals[m.eventId]) ??
+                widget.incomingTranslations[m.eventId],
       onReact: (emoji) => widget.onReact(m.eventId, emoji),
       onMenu: (body, anchor, {pointer}) =>
           widget.onMenu(m, body, anchor, pointer: pointer),
@@ -528,7 +516,6 @@ class _ChatReactionBubble extends ConsumerWidget {
     required this.showSenderChrome,
     this.showThreadFeature = false,
     this.translation,
-    this.translating = false,
     required this.onReact,
     required this.onMenu,
     this.onLongSelect,
@@ -575,7 +562,6 @@ class _ChatReactionBubble extends ConsumerWidget {
   final bool showSenderChrome;
   final String peerName;
   final BubbleTranslation? translation;
-  final bool translating;
   final void Function(String emoji) onReact;
   final void Function(String body, Rect anchor, {Offset? pointer}) onMenu;
   final VoidCallback? onLongSelect;
@@ -750,6 +736,18 @@ class _ChatReactionBubble extends ConsumerWidget {
           : summary?.fraction ?? 0;
       onReadRing = summary?.showDetails;
     }
+    final language = Localizations.localeOf(context).languageCode;
+    final local = ref.watch(
+      chatTranslationsProvider(chatKey)
+          .select((controller) => controller.row(message, language)),
+    );
+    final caption = local.text != null && (local.manual || translation == null)
+        ? BubbleTranslation(
+            text: local.text!,
+            engine: translationEngineLabel(context.l10n, local.engine!),
+            source: context.l10n.translationSourceLocal,
+          )
+        : translation;
     return MessageBubble(
       text: message.isPoll ? '📊 $text' : text,
       time: message.timestamp,
@@ -784,8 +782,8 @@ class _ChatReactionBubble extends ConsumerWidget {
       onForwardTap: onForwardTap,
       mentionsMe: message.mentionsMe && recipient == null,
       highlightNicks: isGroup ? highlightNicks : const [],
-      translation: translation,
-      translating: translating,
+      translation: caption,
+      translating: local.loading && (local.manual || translation == null),
       reserveAvatarGutter: true,
       leadingAvatar: avatar,
       onAvatarTap: chromeNick == null || selectionMode

@@ -7,6 +7,8 @@ import 'package:flutter/gestures.dart'
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:resonchat/domain/conversation/chat_ref.dart';
@@ -17,9 +19,13 @@ import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/media/file_preview.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/state/providers.dart';
+import 'package:resonchat/translate/translation_engine.dart';
+import 'package:resonchat/translate/translation_prefs.dart';
+import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_features/avatar/contact_avatar.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
+import 'package:resonchat/ui_features/chat/chat_translations.dart';
 import 'package:resonchat/ui_features/chat/message/message_bubble.dart';
 import 'package:resonchat/ui_features/chat/timeline/chat_message_list.dart';
 import 'package:resonchat/ui_features/chat/timeline/chat_scroll.dart';
@@ -32,6 +38,73 @@ void main() {
     addTearDown(prefs.close);
     await savePreviewMaxFileSize(0);
   });
+
+  testWidgets(
+    'translated captions update only their row and keep manual results',
+    (tester) async {
+      const prefs = TranslationPrefs(
+        engine: TranslationEngineId.libreTranslate,
+        baseUrl: 'https://translate.example.org',
+        apiKey: '',
+        deepLPro: false,
+      );
+      var calls = 0;
+      final translations = ChatTranslations(
+        settings: Stream.value(prefs),
+        choice: Future.value(ChatTranslationChoice.enabled(prefs.revision)),
+        save: (_) async {},
+        service: TranslationService(
+          clientFactory: () => MockClient((_) async {
+            calls++;
+            return http.Response('{"translatedText":"hello"}', 200);
+          }),
+        ),
+      );
+      final rows = [
+        for (final i in [1, 2])
+          ChatMessage(
+            id: '$i',
+            conversationId: 'peer@example.org',
+            sender: 'peer@example.org',
+            body: '你好',
+            incoming: true,
+            security: const MessageSecurity.plaintext(),
+            timestamp: DateTime(2026, 1, 1, 12, i),
+            sendStatus: MessageSendStatus.received,
+          ),
+      ];
+      await _pumpList(
+        tester,
+        rows,
+        canViewRetracted: false,
+        group: false,
+        dark: false,
+        width: 360,
+        translations: translations,
+      );
+      await tester.pumpAndSettle();
+      MessageBubble bubble(ChatMessage row) => tester
+          .widgetList<MessageBubble>(find.byType(MessageBubble))
+          .singleWhere((b) => b.message == row);
+      translations.observe(
+        [rows.first],
+        language: 'en',
+        hasTranslation: (_) => false,
+      );
+      await tester.pumpAndSettle();
+      expect(bubble(rows.first).translation?.text, 'hello');
+      expect(bubble(rows.last).translation, isNull);
+      await translations.choose(const ChatTranslationChoice.ask());
+      await tester.pumpAndSettle();
+      expect(bubble(rows.first).translation, isNull);
+      expect(bubble(rows.first).text, '你好');
+      translations.translate(rows.first, rows.first.body, 'en');
+      await tester.pumpAndSettle();
+      expect(bubble(rows.first).translation?.text, 'hello');
+      expect(calls, 1);
+    },
+  );
+
   for (final (group, private, dark, width) in [
     (true, true, false, 340.0),
     (true, true, true, 340.0),
@@ -469,6 +542,7 @@ Future<void> _pumpList(
   required bool group,
   required bool dark,
   required double width,
+  ChatTranslations? translations,
   List<ChatMessage>? loadedMessages,
   ValueChanged<String>? onReplyTap,
   bool groupReads = false,
@@ -502,7 +576,19 @@ Future<void> _pumpList(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [accountSessionProvider.overrideWith((ref, _) => null)],
+      overrides: [
+        accountSessionProvider.overrideWith((ref, _) => null),
+        chatTranslationsProvider.overrideWith(
+          (_, _) =>
+              translations ??
+              ChatTranslations(
+                settings: const Stream.empty(),
+                choice: Future.value(const ChatTranslationChoice.ask()),
+                save: (_) async {},
+                service: translationService,
+              ),
+        ),
+      ],
       child: MaterialApp(
         theme: dark ? AppThemeTokens.dark() : AppThemeTokens.light(),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -527,8 +613,6 @@ Future<void> _pumpList(
             onPrivateAvatar: onPrivateAvatar,
             selectionMode: false,
             selectedIds: const [],
-            translations: const {},
-            translatingIds: const {},
             unreadDividerKey: GlobalKey(),
             focusMessageAnchor: null,
             focusMessageKey: GlobalKey(),

@@ -27,7 +27,6 @@ import 'package:resonchat/domain/messaging/sticker_pack.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/l10n/room_errors.dart';
-import 'package:resonchat/persistence/global/global_database.dart';
 import 'package:resonchat/persistence/media_store.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/shared_files.dart';
@@ -40,8 +39,6 @@ import 'package:resonchat/state/chat_selection.dart';
 import 'package:resonchat/state/providers.dart';
 import 'package:resonchat/translate/chat_auto_translate.dart';
 import 'package:resonchat/translate/translatable_text.dart';
-import 'package:resonchat/translate/translation_engine.dart';
-import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_core/feedback/app_notice.dart';
 import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/navigation/app_navigator.dart';
@@ -57,6 +54,7 @@ import 'package:resonchat/ui_features/chat/actions/pinned_sheet.dart';
 import 'package:resonchat/ui_features/chat/actions/tracking_dialog.dart';
 import 'package:resonchat/ui_features/chat/appearance/appearance.dart';
 import 'package:resonchat/ui_features/chat/appearance/chat_wallpaper.dart';
+import 'package:resonchat/ui_features/chat/chat_translations.dart';
 import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/chat_viewmodel.dart';
 import 'package:resonchat/ui_features/chat/composer/chat_composer.dart';
@@ -68,6 +66,7 @@ import 'package:resonchat/ui_features/chat/emoji/reaction_recents.dart';
 import 'package:resonchat/ui_features/chat/layout/chat_banners.dart';
 import 'package:resonchat/ui_features/chat/layout/chat_header.dart';
 import 'package:resonchat/ui_features/chat/layout/chat_topic_banner.dart';
+import 'package:resonchat/ui_features/chat/layout/chat_translation_banner.dart';
 import 'package:resonchat/ui_features/chat/layout/desktop_chat.dart';
 import 'package:resonchat/ui_features/chat/layout/mobile_chat_layout.dart';
 import 'package:resonchat/ui_features/chat/location/location_input_dialog.dart';
@@ -352,11 +351,10 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   /// Keep its own destination even if the transcript is rebuilt mid-edit.
   ({String id, String body, RoomRecipient? recipient})? _editing;
 
-  /// In-memory translations for the open chat, keyed by stanza id.
-  final Map<String, BubbleTranslation> _translations = {};
-
-  /// Stanza ids with a Translate request in flight.
-  final Set<String> _translating = {};
+  late final ChatTranslations _translations;
+  Map<String, BubbleTranslation> _incomingTranslations = const {};
+  bool _translationScheduled = false;
+  Timer? _scrollIdle;
 
   /// Front reaction row, most recent first. Loaded from prefs and updated
   /// whenever an emoji is picked from the full palette.
@@ -398,6 +396,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     _scroll.addListener(_onScroll);
     _focus.addListener(_onComposerFocus);
     _bindViewModel();
+    _translations = ref.read(chatTranslationsProvider(widget.chatJid));
     sharedDraft.addListener(_checkShare);
     _checkShare();
     // A missing history hint leaves the first pull eligible to try again.
@@ -517,6 +516,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   @override
   void deactivate() {
     _active = false;
+    _translations.pause();
     accountHub.visibility.hide(widget.chatJid);
     _visibleAtLatest = null;
     super.deactivate();
@@ -525,6 +525,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onSelectionHardwareKey);
+    _scrollIdle?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _stopTyping();
     _focus.removeListener(_onComposerFocus);
@@ -543,6 +544,12 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   }
 
   void _onScroll() {
+    _translations.pause();
+    _scrollIdle?.cancel();
+    _scrollIdle = Timer(const Duration(milliseconds: 150), () {
+      _scrollIdle = null;
+      _scheduleTranslations();
+    });
     final atBottom = _scroll.nearLatest;
     if (atBottom != _atBottom) setState(() => _atBottom = atBottom);
     if (atBottom) _returnOffset = null;
@@ -569,6 +576,8 @@ class _ChatPageState extends ConsumerState<_ChatContent>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _translations.pause();
+    if (state == AppLifecycleState.resumed) _scheduleTranslations();
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       _stopTyping();
@@ -625,11 +634,65 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   }
 
   void _positioned() {
+    _scheduleTranslations();
     if (!_vm.isMatrix) {
       _scheduleReadCheck();
     } else {
       unawaited(_markReadIfVisible());
     }
+  }
+
+  // Translation uses the same unobscured viewport on both protocols, without
+  // touching either protocol’s read cursor. Coalesce layout and stream updates.
+  void _scheduleTranslations() {
+    if (_translationScheduled || _scrollIdle != null || !_active) return;
+    final state = _translations.bar.state;
+    if (state == TranslationBar.loading || state == TranslationBar.hidden) {
+      return;
+    }
+    _translationScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _translationScheduled = false;
+      if (!mounted || !_active || _scrollIdle != null) return;
+      _translations.pause();
+      final transcript = _transcript;
+      if (transcript == null ||
+          !canReadTranscript(context) ||
+          !identical(
+            transcript.source.messages,
+            ref.read(messagesProvider(widget.chatJid)).value,
+          ) ||
+          !ref.read(messageTranslationsProvider(widget.chatJid)).hasValue) {
+        return;
+      }
+      final viewport = _transcriptViewport(transcript);
+      if (viewport == null) return;
+      _translations.observe(
+        transcript.messagesInViewport(viewport.indices),
+        language: Localizations.localeOf(context).languageCode,
+        hasTranslation: _incomingTranslations.containsKey,
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  ({bool atEnd, List<int> indices})? _transcriptViewport(
+    Transcript transcript,
+  ) {
+    if (!_didInitialScroll ||
+        _draggingFile ||
+        _ui.pickingFile ||
+        transcript.source.thread != (_lockThread ? _currentThreadId : null)) {
+      return null;
+    }
+    final view = View.of(context);
+    return _scroll.readViewport(
+      keyboardTop:
+          (view.physicalSize.height - view.viewInsets.bottom) /
+          view.devicePixelRatio,
+      composerHeight: _mobileComposer.currentContext?.size?.height,
+      headerHeight: _mobileBanners.currentContext?.size?.height,
+    );
   }
 
   ChatMessage? _visibleBoundary() {
@@ -639,25 +702,11 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       return _renderedLatest;
     }
     final transcript = _transcript;
-    final view = View.of(context);
-    final header =
-        _mobileBanners.currentContext?.findRenderObject() as RenderBox?;
     final viewport =
-        !_didInitialScroll ||
-            _draggingFile ||
-            _ui.pickingFile ||
-            transcript == null ||
-            transcript.source.thread !=
-                (_lockThread ? _currentThreadId : null) ||
-            !identical(transcript.source.messages.lastOrNull, _renderedLatest)
-        ? null
-        : _scroll.readViewport(
-            keyboardTop:
-                (view.physicalSize.height - view.viewInsets.bottom) /
-                view.devicePixelRatio,
-            composerHeight: _mobileComposer.currentContext?.size?.height,
-            headerHeight: header?.size.height,
-          );
+        transcript != null &&
+            identical(transcript.source.messages.lastOrNull, _renderedLatest)
+        ? _transcriptViewport(transcript)
+        : null;
     final atLatest = viewport != null && viewport.atEnd && !_lockThread;
     if (_visibleAtLatest != atLatest) {
       _visibleAtLatest = atLatest;
@@ -2004,7 +2053,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       case MessageAction.copy:
         unawaited(_copyToClipboard(body));
       case MessageAction.translate:
-        unawaited(_translateMessage(message, body));
+        _translateMessage(message, body);
       case MessageAction.select:
         _toggleSelected(message);
       case MessageAction.selectUpTo:
@@ -2047,50 +2096,16 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     }
   }
 
-  /// Fetches a translation and shows it under the bubble for this open chat.
-  Future<void> _translateMessage(ChatMessage message, String body) async {
-    final l10n = context.l10n;
-    final cacheKey = message.eventId.isNotEmpty
-        ? message.eventId
-        : 'body:${body.hashCode}';
-    if (_translations.containsKey(cacheKey)) {
-      if (mounted) setState(() {});
+  void _translateMessage(ChatMessage message, String body) {
+    if (_translations.configured == null) {
+      AppNotice.of(context).error(context.l10n.translationNotConfigured);
       return;
     }
-    final prefs = await globalDatabase.preferencesDao.loadTranslation();
-    if (!mounted) return;
-    if (!translationService.isConfigured(prefs)) {
-      AppNotice.of(context).error(l10n.translationNotConfigured);
-      return;
-    }
-    setState(() => _translating.add(cacheKey));
-    try {
-      final lang = Localizations.localeOf(context).languageCode;
-      final result = await translationService.translateOnce(
-        body,
-        prefs: prefs,
-        uiLanguageCode: lang,
-      );
-      if (!mounted) return;
-      final engineLabel = switch (prefs.engine) {
-        TranslationEngineId.libreTranslate => l10n.translationLibreTranslate,
-        TranslationEngineId.deepL => l10n.translationDeepL,
-        TranslationEngineId.offlineTranslator =>
-          l10n.translationOfflineTranslator,
-      };
-      setState(() {
-        _translations[cacheKey] = BubbleTranslation(
-          text: result.text,
-          engine: engineLabel,
-          source: l10n.translationSourceLocal,
-        );
-        _translating.remove(cacheKey);
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _translating.remove(cacheKey));
-      AppNotice.of(context).error(l10n.translationFailed('$e'));
-    }
+    _translations.translate(
+      message,
+      body,
+      Localizations.localeOf(context).languageCode,
+    );
   }
 
   Future<void> _copyToClipboard(String text) async {
@@ -2635,6 +2650,25 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final tg = context.appColors;
     final l10n = context.l10n;
     _syncVisibility();
+    final translations = chatTranslationsProvider(widget.chatJid);
+    final hidden = ref.watch(
+      translations.select((c) => c.bar.state == TranslationBar.hidden),
+    );
+    ref.listen(translations.select((c) => c.bar.state), (_, next) {
+      if (next == TranslationBar.idle || next == TranslationBar.enabled) {
+        _scheduleTranslations();
+      }
+    });
+    ref.listen(translations.select((c) => c.failure), (_, failure) {
+      if (failure == null || !_active || !canReadTranscript(context)) return;
+      if (failure.automatic) {
+        AppNotice.of(context)
+            .error(l10n.autoTranslationFailed, retry: _translations.retry);
+      } else {
+        AppNotice.of(context).error(l10n.translationFailed('${failure.error}'));
+      }
+    });
+    _translations.pause();
     final ui = ref.watch(chatViewModelProvider(widget.chatJid));
     final messages = ref.watch(messagesProvider(widget.chatJid));
     final activities = _showRoomActivity
@@ -2772,46 +2806,48 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         }
         return transcript;
       },
-      listBuilder: (transcript, incoming, originals) => ChatMessageList(
-        chatKey: widget.chatJid,
-        canViewRetracted: _vm.isMatrix,
-        transcript: transcript,
-        onSwipeReply: _startReply,
-        showThreadFeature: threadsOn,
-        scroll: _scroll,
-        padding: listPadding,
-        onReact: _toggleReaction,
-        onMenu: _showMessageMenu,
-        onLongSelect: _longPressMessage,
-        onSecondaryMenu: _showMessageSecondaryMenu,
-        onToggleSelected: _toggleSelected,
-        onMentionNick: _mentionOccupant,
-        onOccupantAvatarLongPress: _openMemberActions,
-        onPrivateAvatar: _addressPrivately,
-        selectionMode: _selectionMode,
-        selectedIds: _selection,
-        translations: _translations,
-        incomingTranslations: incoming,
-        outgoingOriginals: originals,
-        translatingIds: _translating,
-        unreadDividerKey: _unreadDividerKey,
-        focusMessageAnchor: _focusMessageAnchor,
-        focusMessageKey: _focusMessageKey,
-        highlightMessageAnchor: _replyHighlightAnchor,
-        onReplyTap: _jumpToReply,
-        onForwardTap: (jid, roomStanzaId) =>
-            unawaited(_openForwardOrigin(jid, roomStanzaId: roomStanzaId)),
-        bubbleStyle: appearance.bubble,
-        isGroup: ui.isGroup,
-        groupReads: ui.isGroup && (_vm.isMatrix || ui.mucEncryptable),
-        room: ui.room,
-        highlightNicks: highlightNicksFor(
-          mucNick: ui.mucNick,
+      listBuilder: (transcript, incoming, originals) {
+        _incomingTranslations = incoming;
+        _scheduleTranslations();
+        return ChatMessageList(
           chatKey: widget.chatJid,
-        ),
-        peerName: title,
-        selfNick: ui.mucNick,
-      ),
+          canViewRetracted: _vm.isMatrix,
+          transcript: transcript,
+          onSwipeReply: _startReply,
+          showThreadFeature: threadsOn,
+          scroll: _scroll,
+          padding: listPadding,
+          onReact: _toggleReaction,
+          onMenu: _showMessageMenu,
+          onLongSelect: _longPressMessage,
+          onSecondaryMenu: _showMessageSecondaryMenu,
+          onToggleSelected: _toggleSelected,
+          onMentionNick: _mentionOccupant,
+          onOccupantAvatarLongPress: _openMemberActions,
+          onPrivateAvatar: _addressPrivately,
+          selectionMode: _selectionMode,
+          selectedIds: _selection,
+          incomingTranslations: incoming,
+          outgoingOriginals: originals,
+          unreadDividerKey: _unreadDividerKey,
+          focusMessageAnchor: _focusMessageAnchor,
+          focusMessageKey: _focusMessageKey,
+          highlightMessageAnchor: _replyHighlightAnchor,
+          onReplyTap: _jumpToReply,
+          onForwardTap: (jid, roomStanzaId) =>
+              unawaited(_openForwardOrigin(jid, roomStanzaId: roomStanzaId)),
+          bubbleStyle: appearance.bubble,
+          isGroup: ui.isGroup,
+          groupReads: ui.isGroup && (_vm.isMatrix || ui.mucEncryptable),
+          room: ui.room,
+          highlightNicks: highlightNicksFor(
+            mucNick: ui.mucNick,
+            chatKey: widget.chatJid,
+          ),
+          peerName: title,
+          selfNick: ui.mucNick,
+        );
+      },
     );
 
     final banners = ChatBanners(
@@ -2983,6 +3019,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
                   onProfile: _openChatProfile,
                   onSearch: _openInChatSearch,
                   onPinned: _showPinned,
+                  onShowTranslationBar: hidden
+                      ? () => restoreTranslationBar(context, _translations)
+                      : null,
                   selection: _selectionMode
                       ? (
                           count: _selection.length,
