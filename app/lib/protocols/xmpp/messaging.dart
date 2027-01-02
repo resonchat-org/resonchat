@@ -51,6 +51,7 @@ class ChatTrackConfirm implements SendConfirmation {
   const ChatTrackConfirm({
     required this.confirmPlaintext,
     this.reviewTrust,
+    this.onKeyLookup,
     this.isCancelled = _neverDisposed,
   });
   final bool Function() isCancelled;
@@ -59,6 +60,9 @@ class ChatTrackConfirm implements SendConfirmation {
 
   final ConfirmPlaintextFn confirmPlaintext;
   final ReviewTrustFn? reviewTrust;
+
+  /// A cancellation handle during discovery only; null before showing review.
+  final void Function(void Function()? cancel)? onKeyLookup;
 }
 
 bool _neverDisposed() => false;

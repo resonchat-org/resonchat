@@ -39,10 +39,20 @@ void main() {
         expect(accepts(empty, thread: true, link: link), isFalse);
         expect(accepts(empty, selection: true, link: link), isFalse);
         expect(accepts(empty.copyWith(pickingFile: true), link: link), isFalse);
-        expect(accepts(empty.copyWith(sending: true), link: link), isFalse);
+        for (final phase in ComposerSendPhase.values.skip(1)) {
+          expect(
+            accepts(empty.copyWith(sendPhase: phase), link: link),
+            isFalse,
+          );
+        }
       }
       expect(accepts(empty, link: false, text: true), isTrue);
-      expect(active.copyWith(sending: true).privateRecipient, pm);
+      expect(
+        active
+            .copyWith(sendPhase: ComposerSendPhase.preparing)
+            .privateRecipient,
+        pm,
+      );
     },
   );
 

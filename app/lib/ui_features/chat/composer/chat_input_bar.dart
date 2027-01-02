@@ -66,6 +66,7 @@ import 'package:resonchat/ui_core/overlays/anchored_panel.dart';
 import 'package:resonchat/ui_core/overlays/context_menu.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
+import 'package:resonchat/ui_features/chat/chat_ui_state.dart';
 import 'package:resonchat/ui_features/chat/layout/glass_panel.dart';
 
 /// Metrics read off the reference (`ChatActivityEnterView.java`).
@@ -192,6 +193,7 @@ class ChatInputBar extends ConsumerStatefulWidget {
     required this.focusNode,
     required this.onChanged,
     required this.onSend,
+    this.sendPhase = ComposerSendPhase.idle,
     this.onSchedule,
     required this.onAttach,
     this.onPaste,
@@ -216,6 +218,7 @@ class ChatInputBar extends ConsumerStatefulWidget {
   final FocusNode focusNode;
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
+  final ComposerSendPhase sendPhase;
   final VoidCallback? onSchedule;
   final ValueChanged<AttachmentAction> onAttach;
   final VoidCallback? onPaste;
@@ -246,6 +249,13 @@ class ChatInputBar extends ConsumerStatefulWidget {
 class _ChatInputBarState extends ConsumerState<ChatInputBar>
     with SingleTickerProviderStateMixin {
   late final _attachMenu = GlobalKey<_DesktopAttachMenuState>();
+
+  bool get _busy => widget.sendPhase != ComposerSendPhase.idle;
+  bool get _showProgress =>
+      _busy && widget.sendPhase != ComposerSendPhase.handoff;
+  bool get _canAttach => widget.attachEnabled && !_busy;
+  String _attachLabel(AppLocalizations l) =>
+      widget.attachEnabled ? l.attachFile : l.httpUploadUnavailable;
 
   Future<void> _pickAttachment(BuildContext anchor) async {
     final onAttach = widget.onAttach;
@@ -328,7 +338,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   }
 
   Future<void> _beginRecord(PointerDownEvent event) async {
-    if (event.buttons != kPrimaryButton) return;
+    if (_busy || event.buttons != kPrimaryButton) return;
     if (_micPointer != null || _starting || _recording || _stopping) return;
     if (calls.current != null || calls.recording) return;
     final l10n = context.l10n;
@@ -515,31 +525,17 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                         builder: (anchor) => _glyphButton(
                           tg,
                           icon: Icons.attach_file,
-                          tooltip: widget.attachEnabled
-                              ? l10n.attachFile
-                              : l10n.httpUploadUnavailable,
-                          onTap: widget.attachEnabled
+                          tooltip: _attachLabel(l10n),
+                          onTap: _canAttach
                               ? () => _pickAttachment(anchor)
                               : null,
                         ),
                       ),
                     if (!_recording)
-                      hasText
+                      (hasText || _showProgress)
                           ? KeyedSubtree(
                               key: const ValueKey('send'),
-                              child: _circleButton(
-                                tg,
-                                fill: tg.accent,
-                                onTap: widget.onSend,
-                                semanticLabel: l10n.sendMessage,
-                                icon: Icon(
-                                  Icons.send,
-                                  size: _EnterView.glyph,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onPrimary,
-                                ),
-                              ),
+                              child: _sendButton(l10n),
                             )
                           : KeyedSubtree(
                               key: const ValueKey('microphone'),
@@ -571,7 +567,8 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
             if (!_recording)
               _DesktopAttachMenu(
                 key: _attachMenu,
-                onAttach: widget.attachEnabled ? widget.onAttach : null,
+                tooltip: _attachLabel(l),
+                onAttach: _canAttach ? widget.onAttach : null,
               ),
             Expanded(child: _recording ? _recordStatus(tg, l) : _field(tg, l)),
             if (!_recording)
@@ -605,16 +602,10 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                 tooltip: l.scheduleMessage,
                 icon: const Icon(Icons.schedule),
                 color: scheme.onSurfaceVariant,
-                onPressed: widget.onSchedule,
+                onPressed: _busy ? null : widget.onSchedule,
               ),
-            if (!_recording && hasText)
-              _circleButton(
-                tg,
-                fill: scheme.primary,
-                onTap: widget.onSend,
-                semanticLabel: l.sendMessage,
-                icon: Icon(Icons.send, size: 20, color: scheme.onPrimary),
-              )
+            if (!_recording && (hasText || _showProgress))
+              _sendButton(l)
             else
               _endSlot(tg, l),
           ],
@@ -655,7 +646,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   }
 
   void _sendFromShortcut() {
-    if (widget.controller.text.trim().isEmpty) return;
+    if (_busy || widget.controller.text.trim().isEmpty) return;
     widget.onSend();
   }
 
@@ -731,7 +722,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         const SingleActivator(LogicalKeyboardKey.enter, meta: true):
             _sendFromShortcut,
         const SingleActivator(LogicalKeyboardKey.escape): ?widget.onEscape,
-        if (widget.attachEnabled)
+        if (_canAttach)
           const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
               _attachMenu.currentState?.open(),
         if (widget.controller.text.isEmpty)
@@ -823,13 +814,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   }
 
   /// Send button: the reference's 38dp `chat_messagePanelSend` circle.
-  Widget _circleButton(
-    AppColors tg, {
-    required Color fill,
-    required Widget icon,
-    required VoidCallback onTap,
-    required String semanticLabel,
-  }) {
+  Widget _sendButton(AppLocalizations l) {
+    final scheme = Theme.of(context).colorScheme;
+    final progress = _showProgress;
     return SizedBox(
       width: _EnterView.height,
       height: _EnterView.height,
@@ -838,18 +825,39 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
           width: _EnterView.buttonCircle,
           height: _EnterView.buttonCircle,
           child: Material(
-            color: fill,
+            color: scheme.primary,
             shape: const CircleBorder(),
             child: Semantics(
               button: true,
-              label: semanticLabel,
+              enabled: !_busy,
+              label: progress ? l.preparingMessage : l.sendMessage,
               child: InkWell(
-                onTap: onTap,
-                onLongPress: widget.onSchedule,
+                onTap: _busy ? null : widget.onSend,
+                onLongPress: _busy ? null : widget.onSchedule,
                 customBorder: const CircleBorder(),
                 splashColor: Colors.white24,
                 highlightColor: Colors.white10,
-                child: Center(child: icon),
+                child: Center(
+                  child: progress
+                      ? SizedBox.square(
+                          dimension: 20,
+                          child: MediaQuery.disableAnimationsOf(context)
+                              ? Icon(
+                                  Icons.hourglass_empty,
+                                  size: 20,
+                                  color: scheme.onPrimary,
+                                )
+                              : CircularProgressIndicator(
+                                  color: scheme.onPrimary,
+                                  strokeWidth: 2,
+                                ),
+                        )
+                      : Icon(
+                          Icons.send,
+                          size: widget.desktop ? 20 : _EnterView.glyph,
+                          color: scheme.onPrimary,
+                        ),
+                ),
               ),
             ),
           ),
@@ -862,7 +870,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   /// is armed it becomes the delete glyph. Without an upload slot it greys
   /// out, which is what happens when voice messages are unavailable.
   Widget _endSlot(AppColors tg, AppLocalizations l10n) {
-    final enabled = widget.attachEnabled;
+    final enabled = _canAttach;
     final color = widget.desktop
         ? Theme.of(context).colorScheme.onSurfaceVariant
         : _glyphColor(tg);
@@ -882,6 +890,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         onPointerCancel: _onMicPointerCancel,
         child: Semantics(
           button: true,
+          enabled: enabled,
           label: l10n.holdToRecord,
           child: Center(child: icon),
         ),
@@ -893,8 +902,13 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
 /// Hover previews the menu without taking focus from a draft. A click or
 /// Ctrl+O transfers focus to the menu for keyboard navigation.
 class _DesktopAttachMenu extends StatefulWidget {
-  const _DesktopAttachMenu({super.key, required this.onAttach});
+  const _DesktopAttachMenu({
+    super.key,
+    required this.tooltip,
+    required this.onAttach,
+  });
 
+  final String tooltip;
   final ValueChanged<AttachmentAction>? onAttach;
 
   @override
@@ -1010,7 +1024,6 @@ class _DesktopAttachMenuState extends State<_DesktopAttachMenu>
 
   @override
   Widget build(BuildContext context) {
-    final l = context.l10n;
     final enabled = widget.onAttach != null;
     return RawMenuAnchor(
       controller: _menu,
@@ -1028,7 +1041,7 @@ class _DesktopAttachMenuState extends State<_DesktopAttachMenu>
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-            tooltip: enabled ? l.attachFile : l.httpUploadUnavailable,
+            tooltip: widget.tooltip,
             icon: const Icon(Icons.attach_file),
             color: Theme.of(context).colorScheme.onSurfaceVariant,
             onPressed: enabled ? _activate : null,

@@ -103,6 +103,8 @@ class ChatViewModel extends Notifier<ChatUiState> {
       )..bind();
     }
     ref.onDispose(() {
+      _cancelKeyLookup?.call();
+      _stopKeyTimers();
       _typing.cancel();
       xmpp?.dispose();
     });
@@ -205,15 +207,62 @@ class ChatViewModel extends Notifier<ChatUiState> {
 
   // --- Sending --------------------------------------------------------------
 
+  Timer? _keyHint;
+  Timer? _slowKeyHint;
+  void Function()? _cancelKeyLookup;
+
+  void _stopKeyTimers() {
+    _keyHint?.cancel();
+    _slowKeyHint?.cancel();
+    _cancelKeyLookup = null;
+  }
+
+  void _phase(ComposerSendPhase phase) =>
+      _set((s) => s.copyWith(sendPhase: phase));
+
+  void cancelKeyLookup() => _cancelKeyLookup?.call();
+
+  ChatTrackConfirm _composerConfirm(ChatTrackConfirm confirm) =>
+      ChatTrackConfirm(
+        confirmPlaintext: confirm.confirmPlaintext,
+        reviewTrust: confirm.reviewTrust,
+        isCancelled: () => !ref.mounted || confirm.cancelled,
+        onKeyLookup: _onKeyLookup,
+      );
+
+  /// Count only foreground key discovery, not attachment preparation,
+  /// upload time, or time spent deciding whether to trust a device.
+  void _onKeyLookup(void Function()? cancel) {
+    if (!ref.mounted) {
+      cancel?.call();
+      return;
+    }
+    _stopKeyTimers();
+    if (cancel == null) {
+      _phase(ComposerSendPhase.handoff);
+      return;
+    }
+    _cancelKeyLookup = cancel;
+    _keyHint = Timer(
+      const Duration(seconds: 3),
+      () => _phase(ComposerSendPhase.fetchingKeys),
+    );
+    _slowKeyHint = Timer(
+      const Duration(seconds: 10),
+      () => _phase(ComposerSendPhase.stillFetchingKeys),
+    );
+  }
+
   /// Early acknowledgement may allow a new send before the old Future
   /// completes. Its finally block must never unlock the next submission.
   void Function() _beginSubmission() {
-    _set((s) => s.copyWith(sending: true));
+    _phase(ComposerSendPhase.preparing);
     var released = false;
     return () {
       if (released) return;
       released = true;
-      _set((s) => s.copyWith(sending: false));
+      _stopKeyTimers();
+      _phase(ComposerSendPhase.idle);
     };
   }
 
@@ -241,7 +290,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
         thread: _thread(threadId, threadParent),
         reply: reply,
         privateRecipient: state.privateRecipient?.encode(),
-        confirm: confirm,
+        confirm: _composerConfirm(confirm),
       );
       if (result is Accepted) {
         onRetained?.call();
@@ -291,7 +340,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
         l10n,
         thread: _thread(threadId, threadParent),
         privateRecipient: state.privateRecipient?.encode(),
-        confirm: confirm,
+        confirm: _composerConfirm(confirm),
         progress: (id, sent, total) {
           if (!ref.mounted) return;
           ref.read(fileUploadProgressProvider((key, id)).notifier).state =
@@ -366,7 +415,7 @@ class ChatViewModel extends Notifier<ChatUiState> {
         l10n,
         thread: _thread(threadId, threadParent),
         privateRecipient: recipient?.encode(),
-        confirm: confirm,
+        confirm: _composerConfirm(confirm),
       );
     } on RoomSendFailure catch (failure) {
       return Rejected(failure.label(l10n));

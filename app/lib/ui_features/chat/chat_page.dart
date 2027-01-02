@@ -1342,7 +1342,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   /// Uploads [bytes] and sends them as a file message.
   ///
   /// Shared by the attach button, voice clips, and a desktop file drop.
-  Future<void> _uploadAndSend(
+  Future<SubmissionResult> _uploadAndSend(
     List<int> bytes, {
     required String fileName,
     String? mimeOverride,
@@ -1358,6 +1358,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       mimeOverride: mimeOverride,
     );
     _handleAttachmentResult(result);
+    return result;
   }
 
   /// Files dragged onto the chat. Confirmed before anything is uploaded,
@@ -1428,7 +1429,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       final cleaned = await prepareMediaForSend(context, bytes);
       if (!mounted || owner != _vm || !_sameRecipient(recipient)) return;
       if (cleaned == null) continue;
-      await _uploadAndSend(cleaned, fileName: file.name);
+      // Do not reopen key discovery for the next file after cancellation.
+      final result = await _uploadAndSend(cleaned, fileName: file.name);
+      if (result is Cancelled) return;
     }
   }
 
@@ -1663,12 +1666,12 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final reply = _replyingTo;
     final threadId = _outgoingThreadId;
     final threadParent = _outgoingThreadParent;
-    _preparingBody = true;
+    setState(() => _preparingBody = true);
     final String? body;
     try {
       body = await prepareBodyForSend(context, submission.body);
     } finally {
-      _preparingBody = false;
+      if (mounted) setState(() => _preparingBody = false);
     }
     if (!mounted ||
         owner != _vm ||
@@ -2889,6 +2892,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
           ? ui
           : ui.copyWith(privateRecipient: editing.recipient),
       selectionMode: _selectionMode,
+      onCancelKeyLookup: _vm.cancelKeyLookup,
       onClearRecipient: () {
         if (_editing != null) {
           setState(() => _editing = null);
@@ -2937,6 +2941,7 @@ class _ChatPageState extends ConsumerState<_ChatContent>
         controller: _input,
         focusNode: _focus,
         onChanged: _vm.onInputChanged,
+        sendPhase: _preparingBody ? ComposerSendPhase.preparing : ui.sendPhase,
         onSend: _send,
         onSchedule:
             reply == null &&

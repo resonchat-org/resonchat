@@ -1,6 +1,7 @@
 // Copyright (C) 2026 ResonChat contributors.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
@@ -47,6 +48,42 @@ class XmppDelivery implements DeliveryAdapter {
 
   @override
   String newId() => session.xmpp.allocateStanzaId();
+
+  // A shared device lookup can outlive a cancelled send. Release the composer
+  // immediately, but never let a late result open review or reach the outbox.
+  Future<List<String>?> _lookupKeys(
+    ChatTrackConfirm? confirm,
+    Future<List<String>?> Function(ReviewTrustFn? review) lookup,
+  ) async {
+    final report = confirm?.onKeyLookup;
+    final review = confirm?.reviewTrust;
+    if (report == null || review == null) return lookup(review);
+    if (confirm!.cancelled) return null;
+
+    final cancelled = Completer<List<String>?>();
+    var lookingUp = true;
+    void finish() {
+      if (!lookingUp) return;
+      lookingUp = false;
+      report(null);
+    }
+
+    report(() {
+      if (lookingUp && !cancelled.isCompleted) cancelled.complete(null);
+    });
+    try {
+      return await Future.any([
+        cancelled.future,
+        lookup((request) async {
+          finish();
+          if (cancelled.isCompleted || confirm.cancelled) return false;
+          return review(request);
+        }),
+      ]);
+    } finally {
+      finish();
+    }
+  }
 
   @override
   Future<PreparedDelivery?> prepare(
@@ -107,12 +144,15 @@ class XmppDelivery implements DeliveryAdapter {
     );
     if (track != Track.none) {
       try {
-        final recipients = await session.xmpp.prepareEncryptedSend(
-          id,
-          track,
-          group: destination.group,
-          preparation: preparation,
-          review: confirm is ChatTrackConfirm ? confirm.reviewTrust : null,
+        final recipients = await _lookupKeys(
+          confirm is ChatTrackConfirm ? confirm : null,
+          (review) => session.xmpp.prepareEncryptedSend(
+            id,
+            track,
+            group: destination.group,
+            preparation: preparation,
+            review: review,
+          ),
         );
         if (recipients == null) return null;
         if (recipients.isEmpty || preparation.scope == null) {

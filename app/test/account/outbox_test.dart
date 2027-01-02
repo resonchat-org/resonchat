@@ -40,6 +40,7 @@ class _Service extends Fake implements XmppService {
   Set<String> blockedJids = {};
   int i = 0;
   bool needsReview = false;
+  Completer<void>? waitingForKeys;
   int device = 1;
   @override
   Future<List<String>?> prepareEncryptedSend(
@@ -50,6 +51,7 @@ class _Service extends Fake implements XmppService {
     bool warmOnly = false,
     SendPreparation? preparation,
   }) async {
+    if (waitingForKeys case final pending?) await pending.future;
     if (needsReview &&
         (review == null ||
             !await review(
@@ -198,6 +200,119 @@ void main() {
           (await box.schedule.watch().first).single.needsConfirmation,
           isFalse,
         );
+        expect(session.sent, isEmpty);
+      },
+    );
+
+    for (final needsReview in [true, false]) {
+      test(
+        'cancelling key lookup ignores late results (review: $needsReview)',
+        () async {
+          final keys = session.xmpp.waitingForKeys = Completer<void>();
+          session.xmpp.needsReview = needsReview;
+          final handle = Completer<void Function()>();
+          var reviews = 0, finished = 0;
+          await db.draftsDao.setDraft(id, 'draft');
+          final result = box.submit(
+            id,
+            const TextContent('draft', submittedDraft: 'draft'),
+            l,
+            confirm: ChatTrackConfirm(
+              confirmPlaintext: ({required contact, required alternative}) =>
+                  fail('downgrade'),
+              onKeyLookup: (cancel) {
+                if (cancel == null) {
+                  finished++;
+                } else {
+                  handle.complete(cancel);
+                }
+              },
+              reviewTrust: (_) async {
+                reviews++;
+                return true;
+              },
+            ),
+          );
+          final cancel = await handle.future;
+          cancel();
+          cancel();
+          expect(
+            await result.timeout(const Duration(seconds: 2)),
+            isA<Cancelled>(),
+          );
+          expect(finished, 1);
+          keys.complete();
+          await Future<void>.delayed(Duration.zero);
+          expect(reviews, 0);
+          expect(finished, 1);
+          expect(session.sent, isEmpty);
+          expect(await db.outboxDao.watchPending(id).first, isEmpty);
+          expect(await db.draftsDao.draft(id), 'draft');
+        },
+      );
+    }
+
+    test(
+      'key progress ends before review and never runs for plaintext',
+      () async {
+        session.xmpp.needsReview = true;
+        final events = <String>[];
+        final confirm = ChatTrackConfirm(
+          confirmPlaintext: ({required contact, required alternative}) async =>
+              true,
+          onKeyLookup: (cancel) => events.add(cancel == null ? 'end' : 'start'),
+          reviewTrust: (_) async {
+            events.add('review');
+            return true;
+          },
+        );
+        expect(
+          await box.submit(
+            id,
+            const TextContent('encrypted'),
+            l,
+            confirm: confirm,
+          ),
+          isA<Accepted>(),
+        );
+        expect(events, ['start', 'end', 'review']);
+        events.clear();
+        await db.conversationsDao.setTrackOverride(id, Track.none);
+        expect(
+          await box.submit(id, const TextContent('plain'), l, confirm: confirm),
+          isA<Accepted>(),
+        );
+        expect(events, isEmpty);
+      },
+    );
+
+    test(
+      'key lookup failure dismisses progress without accepting a message',
+      () async {
+        final keys = session.xmpp.waitingForKeys = Completer<void>();
+        final started = Completer<void>();
+        var finished = false;
+        final result = box.submit(
+          id,
+          const TextContent('hello'),
+          l,
+          confirm: ChatTrackConfirm(
+            confirmPlaintext: ({required contact, required alternative}) =>
+                fail('downgrade'),
+            reviewTrust: (_) async => true,
+            onKeyLookup: (cancel) {
+              if (cancel == null) {
+                finished = true;
+              } else {
+                started.complete();
+              }
+            },
+          ),
+        );
+        await started.future;
+        keys.completeError(const SendKeysUnavailable());
+        expect(await result, isA<Rejected>());
+        expect(finished, isTrue);
         expect(session.sent, isEmpty);
       },
     );

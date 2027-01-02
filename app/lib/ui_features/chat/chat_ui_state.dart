@@ -17,6 +17,15 @@ SharedDraft? takeComposerPrefill(SharedDraft pending, {required bool current}) {
   return current ? pending : null;
 }
 
+/// A new submission is blocked during review, but the draft remains editable.
+enum ComposerSendPhase {
+  idle,
+  preparing,
+  fetchingKeys,
+  stillFetchingKeys,
+  handoff,
+}
+
 class ChatUiState {
   const ChatUiState({
     this.isGroup = false,
@@ -27,7 +36,7 @@ class ChatUiState {
     this.room,
     this.privateRecipient,
     this.advice,
-    this.sending = false,
+    this.sendPhase = ComposerSendPhase.idle,
     this.pickingFile = false,
   });
 
@@ -73,7 +82,8 @@ class ChatUiState {
   final TrackAdvice? advice;
 
   /// Guards against a double tap sending twice while the first send awaits.
-  final bool sending;
+  bool get sending => sendPhase != ComposerSendPhase.idle;
+  final ComposerSendPhase sendPhase;
 
   /// True while the system file picker is open — freezes the chat behind it.
   final bool pickingFile;
@@ -89,7 +99,7 @@ class ChatUiState {
     Object? room = _keep,
     Object? privateRecipient = _keep,
     Object? advice = _keep,
-    bool? sending,
+    ComposerSendPhase? sendPhase,
     bool? pickingFile,
   }) {
     return ChatUiState(
@@ -103,7 +113,7 @@ class ChatUiState {
           ? this.privateRecipient
           : privateRecipient as RoomRecipient?,
       advice: identical(advice, _keep) ? this.advice : advice as TrackAdvice?,
-      sending: sending ?? this.sending,
+      sendPhase: sendPhase ?? this.sendPhase,
       pickingFile: pickingFile ?? this.pickingFile,
     );
   }

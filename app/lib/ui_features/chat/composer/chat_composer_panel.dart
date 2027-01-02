@@ -19,6 +19,7 @@ class ChatComposerPanel extends StatelessWidget {
     required this.ui,
     required this.selectionMode,
     required this.onClearRecipient,
+    this.onCancelKeyLookup,
     required this.onJoin,
     this.joinFailure,
     required this.thread,
@@ -33,6 +34,7 @@ class ChatComposerPanel extends StatelessWidget {
   final ChatUiState ui;
   final bool selectionMode;
   final VoidCallback onClearRecipient;
+  final VoidCallback? onCancelKeyLookup;
   final VoidCallback onJoin;
   final Object? joinFailure;
   final ({String id, bool locked, VoidCallback onTap, VoidCallback clear})?
@@ -48,6 +50,11 @@ class ChatComposerPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final l10n = context.l10n;
+    final keyHint = switch (ui.sendPhase) {
+      ComposerSendPhase.fetchingKeys => l10n.fetchingEncryptionKeys,
+      ComposerSendPhase.stillFetchingKeys => l10n.stillFetchingEncryptionKeys,
+      _ => null,
+    };
     final locked = thread?.locked ?? false;
     final threadId = thread?.id ?? '';
     Widget animateComposerSize({required Widget child}) {
@@ -139,6 +146,34 @@ class ChatComposerPanel extends StatelessWidget {
         MotionCollapse(
           visible: reply != null && editor == null,
           child: reply ?? const SizedBox.shrink(),
+        ),
+        MotionCollapse(
+          visible: keyHint != null,
+          child: Material(
+            color: scheme.surfaceContainer,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 16, end: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_outline, size: 18, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        keyHint ?? '',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onCancelKeyLookup,
+                    child: Text(l10n.cancel),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
         // Selection actions live in the AppBar (Telegram action mode).
         // The composer stays hidden so keystrokes cannot go to a draft
