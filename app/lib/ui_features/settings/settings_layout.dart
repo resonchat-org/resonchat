@@ -28,35 +28,20 @@ enum SettingsId {
   about,
 }
 
-/// A short category is flat. A grouped category owns only titled sections,
-/// so a control cannot sit outside a group or introduce another route.
+/// Every category contains one or more titled groups of settings.
 class SettingsCategory {
-  const SettingsCategory({
-    required this.id,
-    required this.icon,
-    required this.title,
-    required this.summary,
-    required this.keywords,
-    required Widget this.content,
-    this.keepAlive = false,
-  }) : sections = const [];
-
-  const SettingsCategory.grouped({
+  SettingsCategory({
     required this.id,
     required this.icon,
     required this.title,
     required this.summary,
     required this.sections,
-  }) : assert(sections.length > 1),
-       content = null,
-       keywords = const [],
-       keepAlive = false;
+    this.keepAlive = false,
+  }) : assert(sections.isNotEmpty);
 
   final SettingsId id;
   final IconData icon;
   final String title, summary;
-  final List<String> keywords;
-  final Widget? content;
   final List<SettingsSection> sections;
   final bool keepAlive;
 }
@@ -177,7 +162,6 @@ class _SettingsLayoutState extends State<SettingsLayout>
           key: PageStorageKey(page.id),
           active: visible,
           children: [
-            ?page.content,
             for (final (index, section) in page.sections.indexed) ...[
               ExpressiveSectionLabel(
                 section.title,
@@ -343,14 +327,6 @@ class _SettingsDirectory extends StatelessWidget {
         continue;
       }
       if (matches(page.summary)) summaries.add(category);
-      for (final title in page.keywords.where(matches)) {
-        results.add((
-          page: page,
-          section: null,
-          title: title,
-          subtitle: page.title,
-        ));
-      }
       for (final (index, section) in page.sections.indexed) {
         if (matches(section.title)) {
           results.add((
@@ -366,7 +342,9 @@ class _SettingsDirectory extends StatelessWidget {
             page: page,
             section: index,
             title: title,
-            subtitle: '${page.title} › ${section.title}',
+            subtitle: page.sections.length == 1
+                ? page.title
+                : '${page.title} › ${section.title}',
           ));
         }
       }

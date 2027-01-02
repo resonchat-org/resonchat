@@ -39,6 +39,7 @@ import 'package:resonchat/ui_core/overlays/confirmation_dialog.dart';
 import 'package:resonchat/ui_core/overlays/text_input_dialog.dart';
 import 'package:resonchat/ui_core/theme/accent_theme.dart';
 import 'package:resonchat/ui_core/theme/text_scale.dart';
+import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
 import 'package:resonchat/ui_features/archive/archive_page.dart';
 import 'package:resonchat/ui_features/calls/call_settings.dart';
@@ -285,21 +286,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           title: l.settingsAppearance,
           icon: Icons.palette_outlined,
           summary: l.settingsAppearanceSummary,
-          keywords: [
-            l.themeColor,
-            l.themeColorDynamic,
-            l.themeMode,
-            l.themeModeDark,
-            l.themeModeLight,
-            l.appearanceBackground,
-            l.wallpaperBlur,
-            l.wallpaperFilter,
-            l.textSize,
-            l.language,
+          sections: [
+            SettingsSection(l.interface, [
+              l.themeColor,
+              l.themeColorDynamic,
+              l.themeMode,
+              l.themeModeDark,
+              l.themeModeLight,
+              l.appearanceBackground,
+              l.wallpaperBlur,
+              l.wallpaperFilter,
+              l.textSize,
+              l.language,
+            ], Builder(builder: _appearance)),
           ],
-          content: Builder(builder: _appearance),
         ),
-        SettingsCategory.grouped(
+        SettingsCategory(
           id: SettingsId.messages,
           title: l.settingsMessages,
           icon: Icons.chat_bubble_outline,
@@ -341,18 +343,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           title: l.notifications,
           icon: Icons.notifications_outlined,
           summary: l.joinLabels([l.notificationPreview, l.quietHours]),
-          keywords: [
-            if (AndroidKeepAlive.isSupported) ...[
-              l.systemNotifications,
-              l.connectionNotification,
-            ],
-            l.notificationPreview,
-            l.quietHours,
-            if (_quietHours.enabled) ...[l.quietHoursStart, l.quietHoursEnd],
+          sections: [
+            SettingsSection(l.settingsAlerts, [
+              if (AndroidKeepAlive.isSupported) ...[
+                l.systemNotifications,
+                l.connectionNotification,
+              ],
+              l.notificationPreview,
+              l.quietHours,
+              if (_quietHours.enabled) ...[l.quietHoursStart, l.quietHoursEnd],
+            ], Builder(builder: _notifications)),
           ],
-          content: Builder(builder: _notifications),
         ),
-        SettingsCategory.grouped(
+        SettingsCategory(
           id: SettingsId.privacyAndSecurity,
           title: l.settingsPrivacy,
           icon: Icons.shield_outlined,
@@ -406,7 +409,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ], const CallSettings()),
           ],
         ),
-        SettingsCategory.grouped(
+        SettingsCategory(
           id: SettingsId.storage,
           title: l.storageAndMedia,
           icon: Icons.storage_outlined,
@@ -440,16 +443,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             title: l.settingsNetwork,
             icon: Icons.wifi,
             summary: l.joinLabels(network),
-            keywords: network,
-            content: Builder(builder: (context) => _network(context, hasXmpp)),
+            sections: [
+              SettingsSection(
+                l.connection,
+                network,
+                Builder(builder: (context) => _network(context, hasXmpp)),
+              ),
+            ],
           ),
         SettingsCategory(
           id: SettingsId.migration,
           title: l.settingsMigration,
           icon: Icons.swap_horiz,
           summary: l.settingsMigrationSummary,
-          keywords: [l.migrationTitle, l.migrationImport, l.migrationExport],
-          content: const MigrationSection(),
+          sections: [
+            SettingsSection(l.migrationTitle, [
+              l.migrationImport,
+              l.migrationExport,
+            ], const MigrationSection()),
+          ],
           keepAlive: true,
         ),
         if (kDebugMode && devLog.supported)
@@ -458,35 +470,44 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             title: l.settingsDeveloper,
             icon: Icons.code,
             summary: l.settingsDeveloperSummary,
-            keywords: [l.devLogMode, l.devLogExport],
-            content: const DeveloperSection(),
+            sections: [
+              SettingsSection(l.settingsLogs, [
+                l.devLogMode,
+                l.devLogExport,
+              ], const DeveloperSection()),
+            ],
           ),
         SettingsCategory(
           id: SettingsId.about,
           title: l.about,
           icon: Icons.info_outline,
           summary: l.appName,
-          keywords: [l.appName, viewLicenses],
-          content: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  l.aboutBody,
-                  style: Theme.of(context).textTheme.bodyLarge,
-                ),
+          sections: [
+            SettingsSection(
+              l.appName,
+              [viewLicenses],
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: _rowPadding(context),
+                    child: Text(
+                      l.aboutBody,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.description_outlined),
+                    title: Text(viewLicenses),
+                    onTap: () => showLicensePage(
+                      context: context,
+                      applicationName: l.appName,
+                    ),
+                  ),
+                ],
               ),
-              ListTile(
-                leading: const Icon(Icons.description_outlined),
-                title: Text(viewLicenses),
-                onTap: () => showLicensePage(
-                  context: context,
-                  applicationName: l.appName,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     );
@@ -1243,6 +1264,10 @@ class _AndroidNotificationSettings extends ConsumerWidget {
   }
 }
 
+// Standalone content spans the same inset as the icons and trailing actions.
+EdgeInsetsGeometry _rowPadding(BuildContext context) =>
+    ListTileTheme.of(context).contentPadding ?? AppDimens.listTilePadding;
+
 class _TextSizeSetting extends ConsumerWidget {
   const _TextSizeSetting();
 
@@ -1278,7 +1303,7 @@ class _TextSizeSetting extends ConsumerWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: _rowPadding(context),
           child: Row(
             children: [
               ExcludeSemantics(

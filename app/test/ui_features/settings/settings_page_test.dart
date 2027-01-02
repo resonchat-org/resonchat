@@ -44,6 +44,7 @@ import 'package:resonchat/ui_features/settings/automation_page.dart';
 import 'package:resonchat/ui_features/settings/migration_section.dart';
 import 'package:resonchat/ui_features/settings/security_controls.dart';
 import 'package:resonchat/ui_features/settings/setting_picker.dart';
+import 'package:resonchat/ui_features/settings/settings_layout.dart';
 import 'package:resonchat/ui_features/settings/settings_page.dart';
 import 'package:resonchat/ui_features/settings/socks5_proxy_sheet.dart';
 import 'package:resonchat/ui_features/settings/translation_settings_sheet.dart';
@@ -400,6 +401,95 @@ void main() {
     }
     await tester.pumpAndSettle();
     return tester.element(find.byType(SettingsPage)).l10n;
+  }
+
+  for (final (platform, size, dark, lang) in [
+    (TargetPlatform.android, const Size(320, 640), false, 'en'),
+    (TargetPlatform.android, const Size(840, 640), true, 'zh'),
+    (TargetPlatform.linux, const Size(960, 680), true, 'zh'),
+  ]) {
+    testWidgets(
+      'settings details align with Messages and chats at $size and 130%',
+      (tester) async {
+        final l = await openSettings(
+          tester,
+          xmpp: platform == TargetPlatform.linux,
+          size: size,
+          locale: Locale(lang),
+          dark: dark,
+          asWindow: platform == TargetPlatform.linux,
+        );
+        final layout = find.byType(SettingsLayout);
+        final pages = tester.widget<SettingsLayout>(layout).categories;
+        final split = AppLayout.of(tester.element(layout)).split;
+        Future<void> open(String title) async {
+          await tester.enterText(find.byType(TextField), title);
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(ListTile, title));
+          await tester.pumpAndSettle();
+        }
+
+        final heading = find.descendant(
+          of: find.byType(ExpressiveSectionLabel).first,
+          matching: find.byType(Text),
+        );
+        final rows = find.descendant(
+          of: find.byType(ExpressiveGroup),
+          matching: find.byType(ListTile),
+        );
+        Rect part(ListTile tile, Widget child) => tester.getRect(
+          find.descendant(
+            of: find.byWidget(tile),
+            matching: find.byWidget(child),
+          ),
+        );
+
+        await open(l.settingsMessages);
+        final label = tester.getRect(heading);
+        final gap = tester.getRect(rows.first).top - label.bottom;
+        final first = tester.widget<ListTile>(rows.first);
+        final icon = part(first, first.leading!).left;
+        final title = part(first, first.title!).left;
+        final end = part(first, first.trailing!).right;
+        for (final page in pages) {
+          if (page.id == SettingsId.messages) continue;
+          if (!split) {
+            await tester.pageBack();
+            await tester.pumpAndSettle();
+          }
+          await open(page.title);
+          final header = tester.getRect(heading);
+          expect(header.topLeft, label.topLeft, reason: page.title);
+          // Wrapped headings grow downwards; the gap below stays the same.
+          final group = tester.widget<ExpressiveGroup>(
+            find.byType(ExpressiveGroup).first,
+          );
+          final top = tester.getTopLeft(find.byWidget(group.children.first)).dy;
+          expect(top - header.bottom, gap, reason: page.title);
+          expect(rows, findsWidgets, reason: page.title);
+          for (final tile in tester.widgetList<ListTile>(rows)) {
+            expect(part(tile, tile.leading!).left, icon, reason: page.title);
+            expect(part(tile, tile.title!).left, title, reason: page.title);
+            if (tile.subtitle case final text?) {
+              expect(part(tile, text).left, title, reason: page.title);
+            }
+            if (tile.trailing case final action?) {
+              expect(part(tile, action).right, end, reason: page.title);
+            }
+          }
+          if (page.id == SettingsId.appearance) {
+            expect(tester.getRect(find.text('A').first).left, icon);
+            expect(tester.getRect(find.text('A').last).right, end);
+          }
+          if (page.id == SettingsId.about) {
+            final body = tester.getRect(find.text(l.aboutBody));
+            expect(body.left, icon);
+            expect(body.right, end);
+          }
+        }
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
   }
 
   for (final (platform, size, dark, lang) in [
@@ -1075,7 +1165,7 @@ void main() {
       expect(observer.layout.value.page, '/settings');
       expect(find.byType(Dialog), findsNothing);
       expect(find.text(l.themeColor), findsOneWidget);
-      expect(find.byType(ExpressiveGroup), findsNothing);
+      expect(find.byType(ExpressiveGroup), findsOneWidget);
       expect(find.text(l.themeColorSummary), findsOneWidget);
       expect(find.text(l.languageSummary), findsOneWidget);
       expect(find.text(l.aboutBody), findsNothing);
@@ -1086,7 +1176,7 @@ void main() {
       expect(find.text(l.strangerMessages), findsOneWidget);
       await tester.tap(find.text(l.notifications));
       await tester.pumpAndSettle();
-      expect(find.byType(ExpressiveGroup), findsNothing);
+      expect(find.byType(ExpressiveGroup), findsOneWidget);
       expect(find.text(l.quietHours), findsOneWidget);
       await tester.tap(find.text(l.quietHours));
       await tester.pumpAndSettle();
