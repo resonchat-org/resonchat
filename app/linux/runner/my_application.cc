@@ -6,6 +6,7 @@
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
+#include "wayland_ime.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -154,6 +155,7 @@ static void my_application_activate(GApplication* application) {
       window_channel, window_method_call_cb, g_object_ref(window),
       g_object_unref);
 
+  register_wayland_ime(fl_view_get_engine(view));
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));

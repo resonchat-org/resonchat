@@ -28,6 +28,7 @@ import 'package:resonchat/platform/android_keepalive.dart';
 import 'package:resonchat/platform/app_notifications.dart';
 import 'package:resonchat/platform/chat_shortcuts.dart';
 import 'package:resonchat/platform/system_color_emoji_font.dart';
+import 'package:resonchat/platform/wayland_ime.dart';
 import 'package:resonchat/platform/web_instance_stub.dart'
     if (dart.library.js_interop) 'package:resonchat/platform/web_instance.dart';
 import 'package:resonchat/protocols/matrix/session.dart';
@@ -206,12 +207,14 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
   Object? _error;
   bool _running = true;
   final _runtime = Lock();
+  final _waylandIme = WaylandIme();
   bool get _productionBoot => widget.boot == bootApp;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_waylandIme.start());
     if (_productionBoot) {
       AppLock.instance.onClose = () => _runtime.synchronized(_closeRuntime);
     }
@@ -232,6 +235,7 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _waylandIme.dispose();
     if (_productionBoot) AppLock.instance.onClose = null;
     AppLock.instance.removeListener(_onLockChanged);
     super.dispose();
