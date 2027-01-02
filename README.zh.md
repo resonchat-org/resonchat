@@ -59,7 +59,7 @@ ResonChat 是用 Flutter 开发的多账号聊天客户端。你可以同时登�
 
 </details>
 
-每夜测试版使用 `nightly-YYYYMMDD` 预发布标签，目前只提供 arm64 APK。它与稳定版使用相同的应用 ID（`org.resonchat.resonchat`），因此这个按钮会把已有的 ResonChat Obtainium 条目切换到每夜测试版，而不是创建一个没有图标的重复条目：
+每夜测试版使用 `nightly-YYYYMMDD` 预发布标签，同日重打时追加 `.2`、`.3` 等序号。Android 仅提供 arm64 APK。它与稳定版使用相同的应用 ID（`org.resonchat.resonchat`），因此这个按钮会把已有的 ResonChat Obtainium 条目切换到每夜测试版，而不是创建一个没有图标的重复条目：
 
 [![Get nightly ResonChat on Obtainium](https://img.shields.io/badge/Get_Nightly_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%20Nightly%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5E%28Nightly%20%7Cnightly-%29%5C%22%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%7D%22%7D)
 

@@ -54,6 +54,9 @@ jobs:
           fi
           echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
 
+      - name: Check nightly release planning
+        run: ./scripts/test_nightly.sh
+
       - name: Prepare Flutter app
         uses: ./.github/actions/prepare-app
         with:

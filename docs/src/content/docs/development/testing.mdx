@@ -186,14 +186,18 @@ Record the actual build commit if it differs from the tag.
 
 The [Nightly workflow](https://github.com/resonchat-org/resonchat/blob/main/.github/workflows/nightly.yml)
 runs daily at 22:00 Asia/Shanghai (14:00 UTC) and schedules builds every
-other day, counting from 2020-01-01. Manual runs with `gh workflow run Nightly`
-bypass the date check. Both paths compare `main` with the previous `nightly-*`
-tag and skip the release if only documentation changed, there are no new
-commits, or today's tag already exists.
+other day, counting from 2020-01-01. Both scheduled and manual runs skip
+releases if there are no new commits or only documentation changed since
+the previous nightly or latest release.
 
-A nightly run publishes a pre-release tagged `nightly-YYYYMMDD` with version
-`0.0.7-nightly.YYYYMMDD` built from the checked commit. Only the Android arm64
-APK, the Linux AppImage and unsigned Flatpak bundle, and the Windows installer
-are produced. macOS and Web continue to ship from regular releases. The
-prerelease notes record the commit and changes since the previous nightly or
-latest release.
+The first build of the day uses `nightly-YYYYMMDD`. Scheduled runs skip
+an existing tag. To build newer code on the same day, run `gh workflow run Nightly`
+on `main`. Manual runs bypass the alternate-day schedule and append `.2`, `.3`,
+and so on to the tag and app version without replacing earlier releases.
+For example, `nightly-20270102.2` uses version `0.0.8-nightly.20270102.2`
+when the app version is `0.0.8`.
+
+The pre-release includes an Android arm64 APK, Linux AppImage and unsigned
+Flatpak bundle, and an unsigned Windows portable EXE. macOS and Web continue
+to ship from regular releases. The release notes record the commit and changes
+since the previous nightly or latest release.

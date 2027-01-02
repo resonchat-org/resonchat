@@ -59,7 +59,7 @@ Adding `https://github.com/resonchat-org/resonchat` as an Obtainium source by ha
 
 </details>
 
-Nightly builds are published as `nightly-YYYYMMDD` pre-releases and currently provide only the arm64 APK. They share the stable app ID (`org.resonchat.resonchat`), so this button switches the existing ResonChat Obtainium entry to nightly releases instead of creating a duplicate entry with no icon:
+Nightly pre-releases use `nightly-YYYYMMDD` tags, with `.2`, `.3`, etc. for same-day rebuilds. The arm64-only Android APK shares the stable app ID (`org.resonchat.resonchat`), so this button switches the existing ResonChat Obtainium entry to nightly releases instead of creating a duplicate entry with no icon:
 
 [![Get nightly ResonChat on Obtainium](https://img.shields.io/badge/Get_Nightly_on-Obtainium-3DDC84?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.resonchat.resonchat%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresonchat-org%2Fresonchat%22%2C%22author%22%3A%22resonchat-org%22%2C%22name%22%3A%22ResonChat%20Nightly%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5E%28Nightly%20%7Cnightly-%29%5C%22%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%7D%22%7D)
 
