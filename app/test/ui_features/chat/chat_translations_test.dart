@@ -3,7 +3,6 @@
 
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/domain/messaging/security.dart';
@@ -103,148 +102,47 @@ void main() {
     );
   }
 
-  test('recheck an offer when the interface language changes', () async {
-    await start(choice: const ChatTranslationChoice.ask());
-    final rows = [_row('a')];
-    see(rows);
-    expect(controller.bar.state, TranslationBar.offer);
-    see(rows, language: 'en');
-    expect(controller.bar.state, TranslationBar.idle);
-    expect(service.calls, isEmpty);
-  });
-
-  test('chats share and release the current UI profile', () async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final provider = chatLanguageProfileProvider('en');
-    final first = container.listen(provider, (_, _) {});
-    final second = container.listen(provider, (_, _) {});
-    final english = await container.read(provider.future);
-    expect(english, isNotNull);
-    first.close();
-    await container.pump();
-    expect(second.read().asData?.value, same(english));
-    second.close();
-    await container.pump();
-    expect(await container.read(provider.future), isNot(same(english)));
-    expect(
-      await container.read(chatLanguageProfileProvider('zh').future),
-      isNull,
+  test('disabled chats do not inspect or submit incoming messages', () async {
+    await start(choice: const ChatTranslationChoice.disabled());
+    controller.observe(
+      [_row('a')],
+      language: 'zh',
+      hasTranslation: (_) => fail('unexpected scan'),
     );
-  });
-
-  test('profile arrival rechecks the visible text before sending', () async {
-    await start(choice: const ChatTranslationChoice.ask());
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final provider = chatLanguageProfileProvider('en');
-    container.listen(provider, (_, _) {});
-    const foreign = 'Gracias por tu ayuda, hasta mañana.';
-    final rows = [
-      _row('numeric', body: '12.5'),
-      _row('local', body: 'Where are you going this afternoon?'),
-      _row('reply', body: '> Good morning\n\n$foreign'),
-    ];
-    see(rows, language: 'en');
-    expect(controller.bar.state, TranslationBar.idle);
-    final profile = await container.read(provider.future);
-    expect(profile, isNotNull);
-    void observe() => controller.observe(
-      rows,
-      language: 'en',
-      profile: profile,
-      hasTranslation: (_) => false,
-    );
-    observe();
-    expect(controller.bar.state, TranslationBar.offer);
     expect(service.calls, isEmpty);
-    await controller.choose(_enabled);
-    observe();
-    expect(service.calls.single.$1, foreign);
-    expect(service.calls.single.$2, 'en');
+    expect(saves, isEmpty);
   });
 
-  test('numbers neither trigger nor retain an offer', () async {
-    await start(choice: const ChatTranslationChoice.ask());
-    final number = _row('a', body: '123');
-    see([number]);
-    expect(controller.bar.state, TranslationBar.idle);
-    see([_row('a')]);
-    expect(controller.bar.state, TranslationBar.offer);
-    see([number]);
-    expect(controller.bar.state, TranslationBar.idle);
-    expect(service.calls, isEmpty);
-  });
-
-  test('automatic translation queues only foreign prose', () async {
-    await start();
-    see([
-      _row('digit', body: '7'),
-      _row('number', body: '１２３.４５'),
-      _row('quote', body: '> Hello\n\n42'),
-      _row('local', body: 'Привет'),
-      _row('foreign', body: 'Hello'),
-    ], language: 'ru');
-    expect(service.calls.single.$1, 'Hello');
-    expect(service.calls.single.$2, 'ru');
-  });
-
-  test('show original offers cached text only while eligible', () async {
-    await start();
-    final row = _row('a');
-    see([row]);
-    service.finish(0);
-    await flush();
-    await controller.choose(const ChatTranslationChoice.ask());
-    see([row]);
-    expect(controller.bar.state, TranslationBar.offer);
-    see([_row('a', retracted: true)]);
-    expect(controller.bar.state, TranslationBar.idle);
-    expect(service.calls, hasLength(1));
-  });
-
-  test('one eligible incoming message offers without translating; only send the reply', () async {
-    await start(choice: const ChatTranslationChoice.ask());
-    see(
-      [
+  test(
+    'explicit opt-in handles all languages and only sends the reply',
+    () async {
+      await start(choice: const ChatTranslationChoice.disabled());
+      await controller.choose(_enabled);
+      expect(saves.single.enabledRevision, _prefs.revision);
+      final rows = [
         _row('mine', incoming: false),
         _row('deleted', retracted: true),
         _row('failed', security: const MessageSecurity.failed()),
         _row('media', url: 'https://example.org/file'),
         _row('local', path: 'file'),
         _row('poll', poll: true),
+        _row('translated'),
+        _row('number', body: '123'),
+        _row('emoji', body: '😀'),
+        _row('location', body: 'geo:1,2'),
         _row('mixed', body: 'Hello 你好'),
         _row('quoted', body: '> Hello\n\n你好'),
-        _row('translated'),
-      ],
-      existing: {'translated'},
-    );
-    expect(controller.bar.state, TranslationBar.idle);
-    final reply = _row('reply', body: '> 你好\n\nHello there!');
-    see([reply]);
-    expect(controller.bar.state, TranslationBar.offer);
-    expect(service.calls, isEmpty);
-    await controller.choose(_enabled);
-    expect(saves.single.enabledRevision, _prefs.revision);
-    see([reply]);
-    see([reply]);
-    expect(service.calls.single.$1, 'Hello there!');
-    expect(service.calls.single.$2, 'zh');
-  });
-
-  test('hidden survives opening and restore never grants consent', () async {
-    await start(choice: const ChatTranslationChoice.hidden());
-    see([_row('a')]);
-    expect(controller.bar.state, TranslationBar.hidden);
-    await controller.choose(const ChatTranslationChoice.ask());
-    see([_row('a')]);
-    expect(controller.bar.state, TranslationBar.offer);
-    expect(service.calls, isEmpty);
-  });
+      ];
+      see(rows, existing: {'translated'});
+      see(rows, existing: {'translated'});
+      expect(service.calls.map((c) => c.$1), ['Hello 你好', '你好']);
+      expect(service.calls.first.$2, 'zh');
+    },
+  );
 
   test('a failed consent write cannot start an automatic request', () async {
     await start(
-      choice: const ChatTranslationChoice.ask(),
+      choice: const ChatTranslationChoice.disabled(),
       save: (_) async => throw StateError('unavailable'),
     );
     await expectLater(controller.choose(_enabled), throwsStateError);
@@ -265,7 +163,7 @@ void main() {
       service.finish(1);
       await flush();
       expect(controller.row(b, 'zh').text, '译文1');
-      await controller.choose(const ChatTranslationChoice.ask());
+      await controller.choose(const ChatTranslationChoice.disabled());
       service.finish(0);
       await flush();
       expect(controller.row(a, 'zh').text, '译文0');
@@ -290,7 +188,7 @@ void main() {
       expect(service.calls, hasLength(2));
       see(rows);
       expect(service.calls, hasLength(3));
-      await controller.choose(const ChatTranslationChoice.hidden());
+      await controller.choose(const ChatTranslationChoice.disabled());
       service.finish(1);
       service.finish(2);
       await flush();
@@ -331,7 +229,7 @@ void main() {
       await flush();
       await controller.choose(_enabled);
       see([edited]);
-      expect(controller.bar.state, TranslationBar.offer);
+      expect(controller.enabled, isFalse);
       expect(service.calls, hasLength(3));
     },
   );

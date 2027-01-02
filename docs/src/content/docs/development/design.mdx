@@ -275,7 +275,7 @@ the final state.
   bubbles/composer; tap a message for its menu and long-press to enter
   multi-select. Primary actions stay in the capsule header/overflow.
 - Desktop chat input and multi-select follow Telegram Desktop's interaction
-  model: single-row composer with inline emoji toggle and keyboard shortcuts,
+  model with keyboard shortcuts, a toolbar above the text field,
   right-click selection-aware message menus (including **Select up to this
   message**), and chat-list action mode with Shift range selection.
 - Mobile chat-list interaction follows Nagram: long-press enters multi-select
@@ -295,13 +295,15 @@ the final state.
   transient feedback on every platform. Use `info` for neutral updates,
   `success` for completed operations, `warning` for limits and partial results,
   and `error` for failures. Skip notices when the change is already obvious.
-- Keep one dark notice per window below the page toolbar. On desktop,
+- Keep one notice per window. Desktop window-wide notices sit just below
+  the caption when there is no shared toolbar. For pane-specific feedback,
   center it in the originating pane with at least 16 dp on each side, a
   maximum width of 600 dp, rounded corners and a shadow. In chats, center
   it over the transcript, excluding the member list. Match the topic’s
   6 dp top gap and use compact text and controls. On mobile, use
   the full width. Keep titles and the composer in place as the notice
-  slides down. Use light text and distinct status icons in both themes.
+  slides down. Use the inverse surface with contrasting text and color only
+  the status icon to distinguish notice types.
   Each independent task owns its overlay. Repeated notices refresh in place. Keep Undo or
   View actions with their result. Offer details when useful and retry only
   when repeating the operation is safe.

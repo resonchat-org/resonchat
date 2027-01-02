@@ -33,8 +33,9 @@ bubble reads its own security state even after the user changes sending mode.
 ## Fresh-install onboarding
 
 When no account is stored, start at `/welcome`. The four swipeable slides cover
-the introduction, supported networks, security settings and the choice between
-**Create account** and **Sign in**. Save the security mode separately from
+the introduction, supported networks, security settings and a final reminder.
+The first three pages offer **Next** and **Skip guide**. Skipping the guide or
+selecting **Finish guide** on the final page opens sign-in. Save the security mode separately from
 individual preferences. Explicit values take priority over strict defaults,
 which fall back to the standard value when omitted. Strict mode enables pre-send tracking checks
 and disables calls, OS and time zone sharing, and automatic link and map
@@ -42,10 +43,8 @@ previews by default. App sharing starts enabled in both modes.
 
 On phones the dots and primary action sit in a
 `primaryContainer` band; on desktop the same column stays centered on `surface`
-with Telegram Desktop's narrow width. Creating an account opens the XMPP/Matrix
-network chooser before registration and hands the new credentials to the
-prefilled sign-in form. Adding an account from Manage Accounts still opens the
-existing login flow directly. Both welcome and sign-in expose **Restore from
+with Telegram Desktop's narrow width. The sign-in page offers registration for
+the selected network and **Restore from
 backup**, which uses the same import flow as Settings for files that include
 an account identity: ResonChat, Conversations, monocles and FluffyChat.
 Megolm key exports stay in Settings because they have no account to sign in
@@ -176,11 +175,12 @@ Release the composer on a queued send and clear only the matching draft.
 A failed bubble must remain available for retry. Test the keyboard, emoji panel,
 reply preview and attachment picker together on a small screen.
 
-On native desktop the composer uses a full-width tonal bar from the active
-color scheme: paperclip on the left, a borderless text field, and the
-emoji/sticker toggle and send/microphone button on the right (schedule appears
-with text). Keep
-its keyboard model: Enter or Ctrl+Enter sends per the settings preference,
+On native desktop the composer has two rows. Attachments stay on the left
+of the toolbar, with emoji, scheduling and voice recording on the right.
+At the default text size, the field fits two lines and centers a single line.
+Send stays in the lower-right corner as the draft grows. An empty draft
+disables Send and scheduling. Typing
+keeps voice recording available. Enter or Ctrl+Enter sends per the settings preference,
 Shift+Enter inserts a newline, Ctrl+O attaches, Up in an empty field edits the
 last sent message, Ctrl+Up/Ctrl+Down cycles the reply target, and Escape
 dismisses selection/reply/edit/stickers. The edit composer uses the same send

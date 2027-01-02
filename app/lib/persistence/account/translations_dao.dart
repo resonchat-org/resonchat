@@ -13,18 +13,22 @@ import 'package:resonchat/translate/translation_prefs.dart';
 class TranslationsDao extends DatabaseAccessor<AccountDatabase> {
   TranslationsDao(super.db);
 
-  // The old outbound language setting is neither consent nor a dismissal.
+  // Older grants covered foreign messages only. They cannot authorize
+  // sending all visible incoming text to the translation service.
+  static const _scope = 'visible:';
   String _choiceKey(String chatId) => 'chat_translation:$chatId';
 
   Future<ChatTranslationChoice> chatTranslationChoice(String chatId) async {
     final value = await attachedDatabase.metadataDao.metaValue(
       _choiceKey(chatId),
     );
-    if (value == 'hidden') return const ChatTranslationChoice.hidden();
-    if (value != null && TranslationPrefs.isValidRevision(value)) {
-      return ChatTranslationChoice.enabled(value);
+    if (value != null && value.startsWith(_scope)) {
+      final revision = value.substring(_scope.length);
+      if (TranslationPrefs.isValidRevision(revision)) {
+        return ChatTranslationChoice.enabled(revision);
+      }
     }
-    return const ChatTranslationChoice.ask();
+    return const ChatTranslationChoice.disabled();
   }
 
   Future<void> setChatTranslationChoice(
@@ -33,11 +37,8 @@ class TranslationsDao extends DatabaseAccessor<AccountDatabase> {
   ) {
     final revision = choice.enabledRevision;
     final metadata = attachedDatabase.metadataDao;
-    if (choice.isHidden) {
-      return metadata.setMetaValue(_choiceKey(chatId), 'hidden');
-    }
     if (revision != null && TranslationPrefs.isValidRevision(revision)) {
-      return metadata.setMetaValue(_choiceKey(chatId), revision);
+      return metadata.setMetaValue(_choiceKey(chatId), '$_scope$revision');
     }
     return clearChatTranslationChoice(chatId);
   }

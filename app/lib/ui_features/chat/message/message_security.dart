@@ -32,22 +32,17 @@ extension SchemePresentation on EncryptionScheme {
 }
 
 extension MessageSecurityPresentation on MessageSecurity {
-  bool get emphasizeWarning =>
-      plaintext || decryptionFailed || trust == FingerprintTrust.untrusted;
+  IconData get icon => decryptionFailed ? Icons.error_outline : scheme.icon;
 
-  IconData get icon {
-    if (decryptionFailed) return Icons.error_outline;
-    final pq = scheme == EncryptionScheme.pqOmemo;
-    return switch (trust) {
-      null || FingerprintTrust.blind => scheme.icon,
-      FingerprintTrust.verified =>
-        pq ? Icons.enhanced_encryption : Icons.enhanced_encryption_outlined,
-      FingerprintTrust.undecided =>
-        pq ? Icons.lock_clock : Icons.lock_clock_outlined,
-      FingerprintTrust.untrusted =>
-        pq ? Icons.no_encryption : Icons.no_encryption_outlined,
-    };
-  }
+  TrustMark? get trustMark => decryptionFailed
+      ? null
+      : switch (trust) {
+          null => null,
+          FingerprintTrust.verified => TrustMark.check,
+          FingerprintTrust.undecided ||
+          FingerprintTrust.blind => TrustMark.question,
+          FingerprintTrust.untrusted => TrustMark.cross,
+        };
 
   String tooltip(AppLocalizations l10n) {
     if (decryptionFailed) return l10n.unableToDecrypt;
@@ -61,4 +56,124 @@ extension MessageSecurityPresentation on MessageSecurity {
     };
     return trustLabel == null ? name : '$name — $trustLabel';
   }
+}
+
+/// Centerlines in a 10 by 10 square. Ink and clearance follow the same path.
+enum TrustMark {
+  check,
+  question,
+  cross;
+
+  Path _path() => switch (this) {
+    check =>
+      Path()
+        ..moveTo(1.4, 5.2)
+        ..lineTo(3.9, 7.6)
+        ..lineTo(8.7, 2.4),
+    cross =>
+      Path()
+        ..moveTo(2, 2)
+        ..lineTo(8, 8)
+        ..moveTo(8, 2)
+        ..lineTo(2, 8),
+    question =>
+      Path()
+        ..moveTo(2.8, 3)
+        ..cubicTo(3, .5, 7.4, .5, 7.4, 3.1)
+        ..cubicTo(7.4, 4.8, 5, 4.6, 5, 6.2)
+        ..moveTo(5, 8.8)
+        ..lineTo(5, 8.85),
+  };
+
+  void paint(Canvas canvas, double extent, Color color) {
+    final path = _path();
+    final scale = extent / 10;
+    canvas.save();
+    canvas.scale(scale);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    const width = 1.65;
+    // Clear 0.75 dp on each side. Text renderers can blend the whole glyph
+    // atlas rectangle, so both passes use the vector strokes directly.
+    canvas.drawPath(
+      path,
+      pen
+        ..blendMode = BlendMode.clear
+        ..strokeWidth = width + 1.5 / scale,
+    );
+    canvas.drawPath(
+      path,
+      pen
+        ..blendMode = BlendMode.srcOver
+        ..color = color
+        ..strokeWidth = width,
+    );
+    canvas.restore();
+  }
+}
+
+/// Both lock variants use the same cutout and mark, including over media.
+class MessageSecurityIcon extends StatelessWidget {
+  const MessageSecurityIcon(
+    this.security, {
+    super.key,
+    required this.size,
+    required this.color,
+  });
+
+  final MessageSecurity security;
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = security.trustMark;
+    if (mark == null) return Icon(security.icon, size: size, color: color);
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _MarkedLock(security.icon, mark, color),
+    );
+  }
+}
+
+class _MarkedLock extends CustomPainter {
+  const _MarkedLock(this.lock, this.mark, this.color);
+
+  final IconData lock;
+  final TrustMark mark;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final extent = size.shortestSide;
+    final base = TextPainter(
+      textDirection: TextDirection.ltr,
+      text: TextSpan(
+        text: String.fromCharCode(lock.codePoint),
+        style: TextStyle(
+          inherit: false,
+          fontFamily: lock.fontFamily,
+          package: lock.fontPackage,
+          fontSize: extent,
+          height: 1,
+          color: color,
+        ),
+      ),
+    )..layout();
+    canvas.saveLayer(Offset.zero & size, Paint());
+    base.paint(canvas, Offset.zero);
+    base.dispose();
+    final badgeSize = extent * .56;
+    canvas.translate(size.width - badgeSize, size.height - badgeSize);
+    mark.paint(canvas, badgeSize, color);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_MarkedLock oldDelegate) =>
+      oldDelegate.lock != lock ||
+      oldDelegate.mark != mark ||
+      oldDelegate.color != color;
 }

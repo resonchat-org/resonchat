@@ -43,7 +43,7 @@ class ChatHeader extends ConsumerWidget {
     required this.onProfile,
     required this.onSearch,
     required this.onPinned,
-    this.onShowTranslationBar,
+    this.onEnableTranslation,
     this.membersToggle,
     this.selection,
   });
@@ -55,7 +55,7 @@ class ChatHeader extends ConsumerWidget {
   final Future<void> Function() onProfile;
   final Future<void> Function() onSearch;
   final Future<void> Function() onPinned;
-  final Future<void> Function()? onShowTranslationBar;
+  final Future<void> Function()? onEnableTranslation;
   final Widget? membersToggle;
   final ChatSelectionActions? selection;
 
@@ -106,8 +106,8 @@ class ChatHeader extends ConsumerWidget {
           () => openPolls(context, chat.key),
         ),
       (Icons.push_pin_outlined, l10n.pinnedMessages, onPinned),
-      if (onShowTranslationBar case final show?)
-        (Icons.translate, l10n.showTranslationBar, show),
+      if (onEnableTranslation case final show?)
+        (Icons.translate, l10n.autoTranslateChat, show),
     ];
     final subtitle = ui.needsRoomJoin
         ? (ui.joiningRoom ? l10n.joining : l10n.notJoined)

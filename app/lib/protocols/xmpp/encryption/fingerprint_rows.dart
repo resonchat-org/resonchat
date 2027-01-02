@@ -67,6 +67,15 @@ class PeerFingerprintRow {
   final String? previousFingerprint;
   bool get requiresVerification => previousFingerprint != null;
 
+  /// Undecided is assigned only when a key is first encountered.
+  Iterable<FingerprintTrust> get trustChoices => requiresVerification
+      ? const []
+      : const [
+          FingerprintTrust.verified,
+          FingerprintTrust.blind,
+          FingerprintTrust.untrusted,
+        ].where((choice) => choice != trust);
+
   /// Fingerprint shown / copied in the UI.
   String get shownFingerprint => displayFingerprint ?? fingerprint;
 

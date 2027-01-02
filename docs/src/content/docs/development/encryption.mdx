@@ -49,6 +49,18 @@ through `PqOmemoManager` and the `omemo_pq` bindings.
 Device numbers can coincide across the two lists.
 Keep identity keys, fingerprints and sessions separate.
 
+Automatic blind trust applies to a new fingerprint only when the preference
+is enabled and the contact has no verified or untrusted fingerprint on either
+track. Include inactive fingerprints in that check. Otherwise the initial
+state is undecided. A replacement key still requires separate verification.
+Users can choose blind trust, verified or untrusted. An unresolved active
+device blocks sending even when a previous lookup failure was acknowledged.
+
+Snapshot incoming trust from the decryptor’s sender JID and session fingerprint.
+In a room this is the participant’s real address. Keep existing snapshots
+when trust changes. A legacy message without a snapshot has no trust label.
+Outgoing messages record the local identity as verified.
+
 1. `CapabilityService.pqSnapshotFor` caches reliable lists for five minutes.
    A device update invalidates the cache. Late results from an older generation
    cannot replace a newer snapshot.
@@ -118,8 +130,8 @@ A failed import rolls back database changes and removes newly written files.
 | Import | What to check |
 | --- | --- |
 | `.resonbackup` | Matching versions and account, sign-in password at export (or the original file password for older exports) and optional identity or attachments |
-| Conversations or monocles `.ceb` | Versions 2–5, matching embedded attachments and the v5 recovery key when applicable; welcome and sign-in use the same import flow as Settings |
-| FluffyChat `.fluffybackup` | Same account and homeserver with a valid session token; welcome and sign-in can restore it |
+| Conversations or monocles `.ceb` | Versions 2–5, matching embedded attachments and the v5 recovery key when applicable; sign-in uses the same import flow as Settings |
+| FluffyChat `.fluffybackup` | Same account and homeserver with a valid session token; sign-in can restore it |
 | Megolm key export | Correct Matrix account and original file password; import from Settings after that account is signed in |
 
 Identity exports contain private state and can replace the target session.

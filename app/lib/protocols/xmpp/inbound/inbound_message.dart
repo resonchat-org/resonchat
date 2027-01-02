@@ -27,6 +27,9 @@ class InboundTranslation {
   final String engine;
 }
 
+/// Local decryptor evidence. Device numbers alone can be reused.
+typedef DecryptedSender = ({String jid, int deviceId, String fingerprint});
+
 /// Decrypted inbound chat message, either track or plaintext.
 class InboundMessage {
   InboundMessage({
@@ -38,6 +41,7 @@ class InboundMessage {
     this.privateIdentity = '',
     this.encryptionError,
     this.decrypted = false,
+    this.decryptedSender,
     this.authenticated = false,
     this.carbonDirection,
     this.archivePurpose,
@@ -131,6 +135,7 @@ class InboundMessage {
   /// The local decryptor actually opened this content. A sender's EME label
   /// alone must never authorize replacing a failed delivery.
   final bool decrypted;
+  final DecryptedSender? decryptedSender;
 
   /// The payload came out of an authenticated SCE envelope, so control
   /// elements inside it are end-to-end authenticated. Legacy OMEMO opens the

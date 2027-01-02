@@ -23,7 +23,7 @@ enum SettingsId {
   privacyAndSecurity,
   storage,
   network,
-  migration,
+  dataManagement,
   developer,
   about,
 }

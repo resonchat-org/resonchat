@@ -189,12 +189,15 @@ void main() {
     },
   );
 
-  testWidgets('desktop composer uses one full-width bar for its controls', (
+  testWidgets('desktop tools sit above the field with send inside', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(900, 600);
     addTearDown(tester.view.reset);
+    final prefs = GlobalDatabase(NativeDatabase.memory());
+    installGlobalDatabase(prefs);
+    addTearDown(prefs.close);
     var sent = 0;
     var scheduled = 0;
     final controller = TextEditingController();
@@ -210,7 +213,6 @@ void main() {
       ),
     );
     final field = find.byType(TextField);
-    expect(tester.widget<TextField>(field).minLines, 1);
     final surface = find.byKey(const ValueKey('desktop-composer-bar'));
     expect(tester.getRect(surface).left, 0);
     expect(tester.getRect(surface).right, 900);
@@ -223,36 +225,62 @@ void main() {
     for (final control in [attach, field, emoji, mic]) {
       expect(find.descendant(of: surface, matching: control), findsOneWidget);
     }
+    final editor = find.byKey(const ValueKey('desktop-composer-field'));
+    expect(tester.getRect(surface).bottom - tester.getRect(editor).bottom, 16);
+    final send = find.byIcon(Icons.send);
+    for (final tool in [attach, emoji, mic]) {
+      expect(tester.getRect(tool).bottom, lessThan(tester.getRect(editor).top));
+    }
+    expect(tester.getCenter(attach).dx, lessThan(100));
+    final schedule = find.byIcon(Icons.schedule);
+    expect(tester.getCenter(emoji).dx, greaterThan(750));
     expect(
-      tester.getRect(attach).right,
-      lessThanOrEqualTo(tester.getRect(field).left),
+      tester.getCenter(mic).dx,
+      greaterThan(tester.getCenter(schedule).dx),
     );
-    expect(
-      tester.getRect(field).right,
-      lessThanOrEqualTo(tester.getRect(emoji).left),
-    );
-    expect(tester.getRect(emoji).right, lessThan(tester.getRect(mic).left));
-    expect(find.byIcon(Icons.send), findsNothing);
-    expect(find.byIcon(Icons.mic), findsOneWidget);
-    expect(find.byIcon(Icons.schedule), findsNothing);
+    final micColor = tester.widget<Icon>(mic).color;
+    final inactive = tester.widget<Icon>(send).color;
+    final circle = find
+        .ancestor(of: send, matching: find.byType(Material))
+        .first;
+    expect(tester.getSize(circle), const Size.square(32));
+    expect(tester.getSize(editor).height, 44);
+    await tester.tap(send);
+    await tester.tap(schedule);
+    expect(sent, 0);
+    expect(scheduled, 0);
 
+    for (final draft in ['hello', 'hello\nsecond']) {
+      await tester.enterText(field, draft);
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(editor);
+      final button = tester.getRect(circle);
+      expect(bounds.right - button.right, 6);
+      expect(button.top - bounds.top, 6);
+      expect(bounds.bottom - button.bottom, 6);
+    }
     await tester.enterText(field, 'hello\nsecond\nthird\nfourth\nfifth');
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.send), findsOneWidget);
-    expect(find.byIcon(Icons.mic), findsNothing);
-    expect(find.byIcon(Icons.schedule), findsOneWidget);
-    final send = find.byIcon(Icons.send);
-    expect(tester.getRect(send).right, lessThan(tester.getRect(surface).right));
+    expect(tester.widget<Icon>(mic).color, micColor);
+    expect(tester.widget<Icon>(send).color, isNot(inactive));
+    expect(find.descendant(of: editor, matching: send), findsOneWidget);
     expect(
-      tester.getRect(find.byIcon(Icons.schedule)).right,
-      lessThanOrEqualTo(tester.getRect(send).left),
+      tester.getCenter(schedule).dx,
+      greaterThan(tester.getCenter(emoji).dx),
     );
+    expect(
+      tester.getRect(schedule).bottom,
+      lessThan(tester.getRect(editor).top),
+    );
+    expect(tester.getRect(editor).bottom - tester.getRect(circle).bottom, 6);
+    expect(tester.getRect(send).top, greaterThan(tester.getRect(field).top));
     await tester.tap(find.byIcon(Icons.schedule));
     expect(scheduled, 1);
     expect(sent, 0);
     await tester.tap(send);
     expect(sent, 1);
-  });
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('desktop bar follows the active palette at narrow width', (
     tester,
@@ -439,7 +467,12 @@ void main() {
     tester.view.physicalSize = const Size(800, 480);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(wrap(bar(desktop: true)));
-    expect(tester.widget<TextField>(find.byType(TextField)).minLines, 1);
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('desktop-composer-field')))
+          .height,
+      44,
+    );
   });
 
   test('chat bars have a more transparent tint than other glass panels', () {
@@ -579,7 +612,7 @@ void main() {
     expect(find.byIcon(Icons.emoji_emotions_outlined), findsNothing);
   });
 
-  testWidgets('the hint is centred in a full-height composer field', (
+  testWidgets('mobile and desktop hints are vertically centered', (
     tester,
   ) async {
     await tester.pumpWidget(wrap(bar()));
@@ -594,32 +627,17 @@ void main() {
       lessThan(2),
     );
     await tester.pumpWidget(wrap(bar(desktop: true)));
-    final desktopField = find.byType(TextField);
+    final desktopField = find.byKey(const ValueKey('desktop-composer-field'));
     final desktopHint = tester.getCenter(find.text('Message')).dy;
-    expect(
-      (desktopHint - tester.getCenter(desktopField).dy).abs(),
-      lessThan(2),
-    );
+    expect(desktopHint, closeTo(tester.getCenter(desktopField).dy, 1));
     final attach = tester.getCenter(find.byIcon(Icons.attach_file)).dy;
     final mic = tester.getCenter(find.byIcon(Icons.mic)).dy;
     final emoji = tester
         .getCenter(find.byIcon(Icons.emoji_emotions_outlined))
         .dy;
-    expect(
-      (desktopHint - attach).abs(),
-      lessThan(1.5),
-      reason: 'attach=$attach hint=$desktopHint',
-    );
-    expect(
-      (desktopHint - mic).abs(),
-      lessThan(1.5),
-      reason: 'mic=$mic hint=$desktopHint',
-    );
-    expect(
-      (desktopHint - emoji).abs(),
-      lessThan(1.5),
-      reason: 'emoji=$emoji hint=$desktopHint',
-    );
+    expect(attach, lessThan(desktopHint));
+    expect(mic, closeTo(attach, 1.5));
+    expect(emoji, closeTo(attach, 1.5));
   });
 
   testWidgets('the field is borderless, 18dp, six lines, with the hint', (

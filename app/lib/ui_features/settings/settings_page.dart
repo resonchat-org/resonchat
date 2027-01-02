@@ -416,14 +416,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           title: l.storageAndMedia,
           icon: Icons.storage_outlined,
           summary: l.joinLabels([
-            l.storageSpace,
             l.cacheLimit,
+            l.automaticLinkPreviews,
             l.previewMaxFileSize,
           ]),
           sections: [
             SettingsSection(l.settingsFiles, [
-              l.storageSpace,
-              l.storageCache,
               l.cacheLimit,
               l.previewMaxFileSize,
               l.automaticLinkPreviews,
@@ -454,11 +452,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ],
           ),
         SettingsCategory(
-          id: SettingsId.migration,
-          title: l.settingsMigration,
-          icon: Icons.swap_horiz,
-          summary: l.settingsMigrationSummary,
+          id: SettingsId.dataManagement,
+          title: l.settingsDataManagement,
+          icon: Icons.folder_outlined,
+          summary: l.joinLabels([
+            l.storageSpace,
+            l.migrationExport,
+            l.migrationImport,
+          ]),
           sections: [
+            SettingsSection(l.files, [
+              l.storageSpace,
+              l.storageCache,
+              l.storageSpaceSummary,
+            ], Builder(builder: _storage)),
             SettingsSection(l.migrationTitle, [
               l.migrationImport,
               l.migrationExport,
@@ -825,19 +832,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
+  Widget _storage(BuildContext context) {
+    final l10n = context.l10n;
+    return ListTile(
+      leading: const Icon(Icons.storage_outlined),
+      title: Text(l10n.storageSpace),
+      subtitle: Text(l10n.storageSpaceSummary),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => AppNavigator.of(context).openTaskForResult<void>(
+        DesktopTask.storage,
+        (_) => const StoragePage(),
+      ),
+    );
+  }
+
   Widget _files(BuildContext context) {
     final l10n = context.l10n;
     return Column(
       children: [
-        ListTile(
-          leading: const Icon(Icons.storage_outlined),
-          title: Text(l10n.storageSpace),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => AppNavigator.of(context).openTaskForResult<void>(
-            DesktopTask.storage,
-            (_) => const StoragePage(),
-          ),
-        ),
         ListTile(
           leading: const Icon(Icons.tune_outlined),
           title: Text(l10n.cacheLimit),

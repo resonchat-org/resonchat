@@ -281,7 +281,14 @@ class AppColors extends ThemeExtension<AppColors> {
   }
 }
 
-/// Notices stay dark over both pale windows and dark chat backgrounds.
+/// Status colors on the active scheme's inverse surface.
+abstract final class NoticeColors {
+  static const info = (light: Color(0xFFACD4FF), dark: Color(0xFF155291));
+  static const success = (light: Color(0xFF82E4A7), dark: Color(0xFF146438));
+  static const warning = (light: Color(0xFFFFD278), dark: Color(0xFF855000));
+  static const error = (light: Color(0xFFFF9C97), dark: Color(0xFFA32A26));
+}
+
 /// Shared layout and type sizes (bubbles, avatars, list rows, text roles).
 class AppDimens {
   const AppDimens._();
@@ -470,6 +477,11 @@ class BubbleColors {
   );
   late final Color bubbleLink = _readable(_scheme.primary);
   late final Color bubbleMeta = _readable(_scheme.onSurfaceVariant);
+  // Keep timestamps, receipts and encryption labels neutral on both
+  // tinted bubbles and opaque media captions.
+  late final Color bubbleStamp = _readable(
+    _surface >= 4.5 * 0.05 ? const Color(0xFF686868) : const Color(0xFFAAAAAA),
+  );
   late final Color bubbleError = _readable(_scheme.error);
 
   Color senderLabel(Color? tint) => tint == null ? bubbleLink : _readable(tint);
@@ -1023,7 +1035,11 @@ class EncBadge extends StatelessWidget {
         theme.appBarTheme.foregroundColor ??
         theme.colorScheme.onSurface;
     final color = locked ? onBar : onBar.withValues(alpha: 0.72);
-    final modeIcon = Icon(icon, size: 24, color: color);
+    final modeIcon = Icon(
+      icon,
+      size: compact || label.isEmpty ? 20 : 14,
+      color: color,
+    );
     if (compact) {
       return IconButton(icon: modeIcon, tooltip: label, onPressed: onTap);
     }

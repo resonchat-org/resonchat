@@ -21,9 +21,8 @@ void main() {
     addTearDown(db.close);
   });
 
-  Future<void> expectAsk(String id) async {
+  Future<void> expectDisabled(String id) async {
     final choice = await dao.chatTranslationChoice(id);
-    expect(choice.isHidden, isFalse);
     expect(choice.enabledRevision, isNull);
   }
 
@@ -35,15 +34,19 @@ void main() {
           .insert(
             ChatTranslateSettingsCompanion.insert(chatJid: chat, lang: 'en'),
           );
-      await expectAsk(chat);
+      await expectDisabled(chat);
       await dao.setChatTranslationChoice(
         chat,
         const ChatTranslationChoice.enabled(revision),
       );
       const key = 'chat_translation:$chat';
-      expect(await db.metadataDao.metaValue(key), revision);
+      expect(await db.metadataDao.metaValue(key), 'visible:$revision');
+      await db.metadataDao.setMetaValue(key, revision);
+      await expectDisabled(chat);
+      await db.metadataDao.setMetaValue(key, 'hidden');
+      await expectDisabled(chat);
       await db.metadataDao.setMetaValue(key, 'invalid');
-      await expectAsk(chat);
+      await expectDisabled(chat);
       final legacy = TranslationPrefs.defaults.revision;
       await dao.setChatTranslationChoice(
         chat,
@@ -52,17 +55,10 @@ void main() {
       expect((await dao.chatTranslationChoice(chat)).enabledRevision, legacy);
       await dao.setChatTranslationChoice(
         chat,
-        const ChatTranslationChoice.hidden(),
-      );
-      final hidden = await dao.chatTranslationChoice(chat);
-      expect(hidden.isHidden, isTrue);
-      expect(hidden.enabledRevision, isNull);
-      await dao.setChatTranslationChoice(
-        chat,
-        const ChatTranslationChoice.ask(),
+        const ChatTranslationChoice.disabled(),
       );
       expect(await db.metadataDao.metaValue(key), isNull);
-      await expectAsk(chat);
+      await expectDisabled(chat);
       expect(
         (await db.select(db.chatTranslateSettings).getSingle()).lang,
         'en',
@@ -82,14 +78,14 @@ void main() {
       );
       await dao.setChatTranslationChoice(
         room,
-        const ChatTranslationChoice.hidden(),
+        const ChatTranslationChoice.enabled(revision),
       );
       expect((await dao.chatTranslationChoice(chat)).enabledRevision, revision);
       await db.conversationsDao.deleteChat(chat);
-      await expectAsk(chat);
-      expect((await dao.chatTranslationChoice(room)).isHidden, isTrue);
+      await expectDisabled(chat);
+      expect((await dao.chatTranslationChoice(room)).enabledRevision, revision);
       await matrix.forgetRoom(room);
-      await expectAsk(room);
+      await expectDisabled(room);
     },
   );
 }

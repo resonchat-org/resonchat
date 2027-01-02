@@ -77,10 +77,11 @@ class NoticeOutlet extends StatelessWidget {
 
 /// A captured handle can finish an operation after its dialog has popped.
 class AppNotice {
-  AppNotice._(this._host, [this._pane]);
+  AppNotice._(this._host, [this._pane, this._toolbarHeight = 0]);
   static final _notices = Expando<AppNotice>();
   final _NoticeHost _host;
   final _NoticePaneState? _pane;
+  final double _toolbarHeight;
 
   static AppNotice of(BuildContext context) {
     final scope = context
@@ -89,24 +90,31 @@ class AppNotice {
     final window = _notices[overlay] ??= AppNotice._(_NoticeHost(overlay));
     if (!AppLayout.isDesktop) return window;
     final pane = context.findAncestorStateOfType<_NoticePaneState>();
-    return pane == null ? window : AppNotice._(window._host, pane);
+    // A window-wide notice has no reason to clear a sibling pane's search bar.
+    final bar = Scaffold.maybeOf(context)?.widget.appBar;
+    final height = bar == null
+        ? 0.0
+        : AppBar.preferredHeightFor(context, bar.preferredSize);
+    return pane == null && height == 0
+        ? window
+        : AppNotice._(window._host, pane, height);
   }
 
   void dismiss(Object key) => _host.dismiss(key);
 
   void info(String message, {NoticeAction? action, Object? key}) =>
-      _host.show(_pane, _Kind.info, message, action: action, key: key);
+      _host.show(this, _Kind.info, message, action: action, key: key);
 
   void success(String message, {NoticeAction? action}) =>
-      _host.show(_pane, _Kind.success, message, action: action);
+      _host.show(this, _Kind.success, message, action: action);
 
   void warning(String message, {NoticeAction? action}) =>
-      _host.show(_pane, _Kind.warning, message, action: action);
+      _host.show(this, _Kind.warning, message, action: action);
 
   /// The returned callback dismisses only this occurrence. A form can drop
   /// its retry action when it closes without clearing a newer error.
   VoidCallback error(String message, {String? details, VoidCallback? retry}) =>
-      _host.show(_pane, _Kind.error, message, details: details, retry: retry);
+      _host.show(this, _Kind.error, message, details: details, retry: retry);
 }
 
 /// Only one notice is active per window, even when the target pane changes.
@@ -166,7 +174,7 @@ class _NoticeHost {
   }
 
   VoidCallback show(
-    _NoticePaneState? pane,
+    AppNotice origin,
     _Kind kind,
     String message, {
     String? details,
@@ -183,11 +191,13 @@ class _NoticeHost {
 
     void display() {
       if (!_overlay.mounted) return;
+      final pane = origin._pane;
       final target = pane != null && pane.mounted ? pane : null;
       if (_pane != target) _clearTarget();
       _pane = target;
       _content = _NoticeBanner(
         key: ValueKey((kind, message, details, action?.label)),
+        toolbarHeight: pane == target ? origin._toolbarHeight : 0,
         inBody: target?.widget._hasOutlet ?? false,
         kind: kind,
         action: action,
@@ -219,6 +229,7 @@ class _NoticeBanner extends StatefulWidget {
   const _NoticeBanner({
     required super.key,
     required this.inBody,
+    required this.toolbarHeight,
     required this.kind,
     required this.action,
     required this.message,
@@ -227,6 +238,7 @@ class _NoticeBanner extends StatefulWidget {
     required this.dismiss,
   });
   final bool inBody;
+  final double toolbarHeight;
   final _Kind kind;
   final NoticeAction? action;
   final String message;
@@ -282,14 +294,15 @@ class _NoticeBannerState extends State<_NoticeBanner> {
 
   @override
   Widget build(BuildContext context) {
-    // A split workspace has both a standard app bar and a two-line chat
-    // header. The enclosing shell already excludes the window caption.
+    // The shell excludes the caption. Chat outlets already exclude the header.
     final desktop = AppLayout.isDesktop;
     final inset = !desktop && AppLayout.of(context).split
         ? AppDimens.workspaceInsets.top
         : 0.0;
     final top = widget.inBody
         ? 0.0
+        : desktop
+        ? widget.toolbarHeight
         : inset +
               math.max(
                 Theme.of(context).appBarTheme.toolbarHeight ?? kToolbarHeight,
@@ -339,11 +352,11 @@ class _NoticeBannerState extends State<_NoticeBanner> {
   Widget _banner(BuildContext context) {
     final desktop = AppLayout.isDesktop;
     final scheme = Theme.of(context).colorScheme;
-    final icon = switch (widget.kind) {
-      _Kind.info => Icons.info_outline,
-      _Kind.success => Icons.check_circle_outline,
-      _Kind.warning => Icons.warning_amber_rounded,
-      _Kind.error => Icons.error_outline,
+    final (icon, colors) = switch (widget.kind) {
+      _Kind.info => (Icons.info_outline, NoticeColors.info),
+      _Kind.success => (Icons.check_circle_outline, NoticeColors.success),
+      _Kind.warning => (Icons.warning_amber_rounded, NoticeColors.warning),
+      _Kind.error => (Icons.error_outline, NoticeColors.error),
     };
     return Semantics(
       container: true,
@@ -380,7 +393,9 @@ class _NoticeBannerState extends State<_NoticeBanner> {
                   Icon(
                     icon,
                     size: desktop ? 18 : 22,
-                    color: scheme.onInverseSurface,
+                    color: scheme.brightness == Brightness.light
+                        ? colors.light
+                        : colors.dark,
                   ),
                   SizedBox(width: desktop ? 8 : 12),
                   Expanded(child: _body(context, scheme)),

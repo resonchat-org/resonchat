@@ -4,38 +4,17 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart' show FutureProvider;
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:resonchat/account/account_hub.dart';
 import 'package:resonchat/domain/messaging/location.dart';
 import 'package:resonchat/domain/messaging/timeline.dart';
 import 'package:resonchat/persistence/global/global_database.dart';
-import 'package:resonchat/translate/language_profile.dart';
-import 'package:resonchat/translate/translatable_text.dart';
 import 'package:resonchat/translate/translation_engine.dart';
 import 'package:resonchat/translate/translation_prefs.dart';
 import 'package:resonchat/translate/translation_service.dart';
 import 'package:resonchat/ui_features/chat/message/reply_quote.dart';
-
-/// Share one binary asset across chats. Drop it with the last listener when
-/// the UI language changes. Unavailable data leaves script detection intact.
-final chatLanguageProfileProvider = FutureProvider.autoDispose
-    .family<LanguageProfile?, String>((ref, language) async {
-      if (!profileScripts.containsKey(language)) return null;
-      try {
-        final data = await rootBundle.load(
-          'assets/language_profiles/$language.bin',
-        );
-        return LanguageProfile(language, data);
-      } on FlutterError {
-        return null;
-      } on FormatException {
-        return null;
-      }
-    });
 
 /// Local translations belong to an open chat, not to a protocol or sender.
 final chatTranslationsProvider = ChangeNotifierProvider.autoDispose
@@ -50,8 +29,6 @@ final chatTranslationsProvider = ChangeNotifierProvider.autoDispose
       );
     });
 
-enum TranslationBar { loading, idle, offer, enabled, hidden }
-
 /// An edit must never inherit a caption (or an outstanding request).
 typedef _Version = (String, String, String, DateTime?);
 _Version _version(ChatMessage m) => (m.id, m.body, m.forwardBody, m.editedAt);
@@ -65,15 +42,8 @@ bool _isIncomingText(ChatMessage message) =>
     message.localPath.isEmpty &&
     message.mediaName.isEmpty;
 
-/// Only detect and translate the reply, never its quoted text.
-String? _foreignBody(String raw, String language, LanguageProfile? profile) {
-  final body = (splitLeadingQuote(raw)?.body ?? raw).trim();
-  if (GeoPoint.tryParse(body) != null ||
-      !isForeignText(body, language, profile: profile)) {
-    return null;
-  }
-  return body;
-}
+/// Exclude quoted content, coordinates and messages without words.
+final _letters = RegExp(r'\p{L}', unicode: true);
 
 class ChatTranslations extends ChangeNotifier {
   ChatTranslations({
@@ -93,11 +63,9 @@ class ChatTranslations extends ChangeNotifier {
   final TranslationService _service;
   late final StreamSubscription<TranslationPrefs> _settings;
   TranslationPrefs? _configured;
-  bool _ready = false;
   ChatTranslationChoice? _choice;
   bool _disposed = false;
   bool _saving = false;
-  bool _hasCandidate = false;
   String _language = '';
   int _running = 0;
 
@@ -114,24 +82,13 @@ class ChatTranslations extends ChangeNotifier {
   bool get enabled =>
       _configured != null && _choice?.enabledRevision == _configured!.revision;
 
-  ({TranslationBar state, bool busy}) get bar => (
-    state: _choice == null || !_ready
-        ? TranslationBar.loading
-        : _choice!.isHidden
-        ? TranslationBar.hidden
-        : enabled
-        ? TranslationBar.enabled
-        : _hasCandidate
-        ? TranslationBar.offer
-        : TranslationBar.idle,
-    busy: _saving,
-  );
+  bool get busy => _saving || _choice == null;
 
   Future<void> _restore(Future<ChatTranslationChoice> choice) async {
     try {
       _choice = await choice;
     } catch (_) {
-      _choice = const ChatTranslationChoice.ask();
+      _choice = const ChatTranslationChoice.disabled();
     }
     if (_disposed) return;
     notifyListeners();
@@ -141,7 +98,6 @@ class ChatTranslations extends ChangeNotifier {
     if (_disposed) return;
     // Validate a configuration once, not on every listening bubble update.
     _reset();
-    _ready = value != null;
     _configured = value != null && _service.isConfigured(value) ? value : null;
     notifyListeners();
   }
@@ -186,7 +142,6 @@ class ChatTranslations extends ChangeNotifier {
 
   void _setLanguage(String language) {
     if (language == _language) return;
-    _hasCandidate = false;
     _language = language;
     _reset();
     notifyListeners();
@@ -195,33 +150,18 @@ class ChatTranslations extends ChangeNotifier {
   void observe(
     Iterable<ChatMessage> messages, {
     required String language,
-    LanguageProfile? profile,
     required bool Function(String eventId) hasTranslation,
   }) {
+    if (!enabled || busy) return;
     _setLanguage(language);
     _visible.clear();
-    if (_choice == null || _choice!.isHidden || _saving || !_ready) {
-      return;
-    }
-    // The offer belongs to the visible messages, not to an earlier viewport
-    // or a saved choice. Cached automatic translations can be shown again.
-    final automatic = enabled;
-    var hasCandidate = false;
     for (final m in messages) {
       if (!_isIncomingText(m) || hasTranslation(m.eventId)) continue;
       final key = _version(m);
-      if (_manual.contains(key)) continue;
-      if (!_results.containsKey(key)) {
-        final body = _foreignBody(m.body, language, profile);
-        if (body == null) continue;
-        if (automatic) _visible[key] = body;
-      }
-      hasCandidate = true;
-      if (!automatic) break;
-    }
-    if (_hasCandidate != hasCandidate) {
-      _hasCandidate = hasCandidate;
-      if (!automatic) notifyListeners();
+      if (_manual.contains(key) || _results.containsKey(key)) continue;
+      final body = (splitLeadingQuote(m.body)?.body ?? m.body).trim();
+      if (!_letters.hasMatch(body) || GeoPoint.tryParse(body) != null) continue;
+      _visible[key] = body;
     }
     _pump();
   }

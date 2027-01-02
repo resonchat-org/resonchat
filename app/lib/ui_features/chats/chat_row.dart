@@ -378,10 +378,7 @@ class ChatRow extends ConsumerWidget {
   static String _timeOf(AppLocalizations l10n, DateTime t) {
     // Empty chats sit at the Unix epoch — no clock to show.
     if (t.millisecondsSinceEpoch <= 0) return '';
-    if (!DateUtils.isSameDay(t, DateTime.now())) return l10n.chatListDate(t);
-    final h = t.hour.toString().padLeft(2, '0');
-    final m = t.minute.toString().padLeft(2, '0');
-    return '$h:$m';
+    return l10n.chatDayLabel(t, preview: true);
   }
 }
 

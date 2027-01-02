@@ -11,14 +11,6 @@ String _primaryLanguage(String tag) =>
 /// Marker for originals saved by older versions, not a language tag.
 const kLocalOriginalLang = 'original';
 
-/// A detected source language worth storing, or null.
-String? languageTag(String? raw) {
-  if (raw == null) return null;
-  final primary = _primaryLanguage(raw);
-  if (primary.length < 2 || primary == 'auto' || primary == 'und') return null;
-  return primary;
-}
-
 /// One stored translation considered for UI display.
 typedef TranslationDisplayRow = ({
   String lang,

@@ -255,6 +255,7 @@ class AccountProfileViewModel extends Notifier<AccountProfileUiState> {
   ) async {
     final session = _session;
     if (session == null) return;
+    if (!row.trustChoices.contains(trust)) return;
     await session.xmpp.fingerprints.setTrust(
       bareJid: row.peerJid,
       fingerprint: row.fingerprint,

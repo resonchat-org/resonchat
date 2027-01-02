@@ -37,16 +37,11 @@ class TranslationPrefs {
   );
 }
 
-/// A chat can suppress the prompt, or opt in for exactly one configuration.
+/// Automatic translation is opt-in for one service configuration per chat.
 class ChatTranslationChoice {
-  const ChatTranslationChoice.ask() : isHidden = false, enabledRevision = null;
-  const ChatTranslationChoice.hidden()
-    : isHidden = true,
-      enabledRevision = null;
+  const ChatTranslationChoice.disabled() : enabledRevision = null;
   const ChatTranslationChoice.enabled(String revision)
-    : isHidden = false,
-      enabledRevision = revision;
+    : enabledRevision = revision;
 
-  final bool isHidden;
   final String? enabledRevision;
 }

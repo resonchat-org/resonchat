@@ -208,6 +208,11 @@ InboundMessage? inboundFromMessageEvent(
     stanzaId: event.id,
     encryptionError: error,
     decrypted: opened != null,
+    decryptedSender: switch (opened) {
+      Track.omemo => event.get<OmemoData>()?.sender,
+      Track.pqOmemo => event.get<PqDecryptedData>()?.sender,
+      _ => null,
+    },
     authenticated: event.get<PqDecryptedData>() != null,
     carbonDirection: direction,
     archivePurpose: mam == null ? null : archivePurpose,

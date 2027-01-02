@@ -93,7 +93,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(bubble(rows.first).translation?.text, 'hello');
       expect(bubble(rows.last).translation, isNull);
-      await translations.choose(const ChatTranslationChoice.ask());
+      await translations.choose(const ChatTranslationChoice.disabled());
       await tester.pumpAndSettle();
       expect(bubble(rows.first).translation, isNull);
       expect(bubble(rows.first).text, '你好');
@@ -586,7 +586,7 @@ Future<void> _pumpList(
               translations ??
               ChatTranslations(
                 settings: const Stream.empty(),
-                choice: Future.value(const ChatTranslationChoice.ask()),
+                choice: Future.value(const ChatTranslationChoice.disabled()),
                 save: (_) async {},
                 service: translationService,
               ),

@@ -75,6 +75,8 @@ class _EnterView {
 
   /// `DEFAULT_HEIGHT` — the bar and every icon slot.
   static const double height = 44;
+  static const double desktopToolSize = 36;
+  static const double desktopGlyph = 20;
 
   /// The floating card: 7dp of side margin and 9dp under it
   /// (`ChatInputViewsContainer.java:27`-`:30`, `ChatActivity.java:8431`).
@@ -556,58 +558,87 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
   /// A continuous desktop surface separates the controls from the wallpaper.
   Widget _desktopComposer(AppColors tg, AppLocalizations l, bool hasText) {
     final scheme = Theme.of(context).colorScheme;
+    final canSend = hasText && !_busy;
     return Material(
       key: const ValueKey('desktop-composer-bar'),
       color: ChatInputBar.desktopSurfaceColor(scheme),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(0, 1, 4, 1),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
+            Row(
+              children: [
+                if (!_recording)
+                  _DesktopAttachMenu(
+                    key: _attachMenu,
+                    tooltip: _attachLabel(l),
+                    onAttach: _canAttach ? widget.onAttach : null,
+                  ),
+                if (_recording)
+                  Expanded(child: _recordStatus(tg, l))
+                else
+                  const Spacer(),
+                if (!_recording) ...[
+                  _DesktopTool(
+                    tooltip: l.stickers,
+                    icon: widget.stickersOpen
+                        ? Icons.keyboard_outlined
+                        : Icons.emoji_emotions_outlined,
+                    onPressed: widget.onStickers,
+                  ),
+                  _DesktopTool(
+                    tooltip: l.scheduleMessage,
+                    icon: Icons.schedule,
+                    onPressed: canSend ? widget.onSchedule : null,
+                  ),
+                ],
+                KeyedSubtree(
+                  key: const ValueKey('desktop-mic'),
+                  child: _endSlot(tg, l),
+                ),
+              ],
+            ),
             if (!_recording)
-              _DesktopAttachMenu(
-                key: _attachMenu,
-                tooltip: _attachLabel(l),
-                onAttach: _canAttach ? widget.onAttach : null,
+              ListenableBuilder(
+                listenable: widget.focusNode,
+                builder: (context, child) => InputDecorator(
+                  key: const ValueKey('desktop-composer-field'),
+                  isFocused: widget.focusNode.hasFocus,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: scheme.surfaceContainerHigh,
+                    isDense: true,
+                    // The outline adds 4 dp horizontally. The button slot
+                    // adds another 2 dp on each side of the circle.
+                    visualDensity: VisualDensity.standard,
+                    contentPadding: const EdgeInsetsDirectional.only(
+                      start: 12,
+                      top: 4,
+                      bottom: 4,
+                    ),
+                  ),
+                  child: child,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: widget.focusNode.requestFocus,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: _EnterView.desktopToolSize,
+                          ),
+                          child: Center(heightFactor: 1, child: _field(tg, l)),
+                        ),
+                      ),
+                    ),
+                    _sendButton(l, hasText: hasText),
+                  ],
+                ),
               ),
-            Expanded(child: _recording ? _recordStatus(tg, l) : _field(tg, l)),
-            if (!_recording)
-              IconButton(
-                tooltip: l.stickers,
-                padding: EdgeInsets.zero,
-                iconSize: 21,
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                constraints: const BoxConstraints.tightFor(
-                  width: 44,
-                  height: 44,
-                ),
-                color: scheme.onSurfaceVariant,
-                icon: Icon(
-                  widget.stickersOpen
-                      ? Icons.keyboard_outlined
-                      : Icons.emoji_emotions_outlined,
-                ),
-                onPressed: widget.onStickers,
-              ),
-            if (!_recording && hasText && widget.onSchedule != null)
-              IconButton(
-                iconSize: 22,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 44,
-                  height: 44,
-                ),
-                tooltip: l.scheduleMessage,
-                icon: const Icon(Icons.schedule),
-                color: scheme.onSurfaceVariant,
-                onPressed: _busy ? null : widget.onSchedule,
-              ),
-            if (!_recording && (hasText || _showProgress))
-              _sendButton(l)
-            else
-              _endSlot(tg, l),
           ],
         ),
       ),
@@ -654,7 +685,8 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final baseStyle = widget.desktop
-        ? theme.textTheme.bodyMedium ?? const TextStyle()
+        ? (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14))
+              .copyWith(height: 18 / 14)
         : const TextStyle(fontSize: _EnterView.fontSize, height: 1.35);
     final fontSize = baseStyle.fontSize ?? _EnterView.fontSize;
     final height = widget.availableHeight ?? MediaQuery.sizeOf(context).height;
@@ -664,11 +696,12 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       1,
       _EnterView.maxLines,
     );
-    final minLines = 1;
+    // The 36 dp button slot fits two 18 dp lines. Center a single line
+    // in that space and let larger text or longer drafts grow naturally.
     final field = TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
-      minLines: minLines.clamp(1, maxLines),
+      minLines: 1,
       maxLines: maxLines,
       keyboardType: TextInputType.multiline,
       textInputAction: TextInputAction.newline,
@@ -691,10 +724,11 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         hintStyle: baseStyle.copyWith(
           color: widget.desktop ? scheme.onSurfaceVariant : tg.textSecondary,
         ),
-        constraints: const BoxConstraints(minHeight: _EnterView.height),
+        constraints: widget.desktop
+            ? null
+            : const BoxConstraints(minHeight: _EnterView.height),
         contentPadding: widget.desktop
-            // Align the text baseline with the adjacent icon slots.
-            ? const EdgeInsetsDirectional.fromSTEB(0, 12, 4, 8)
+            ? const EdgeInsetsDirectional.only(end: 4)
             : const EdgeInsets.fromLTRB(
                 _EnterView.textPadLeft,
                 10,
@@ -813,38 +847,42 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
     );
   }
 
-  /// Send button: the reference's 38dp `chat_messagePanelSend` circle.
-  Widget _sendButton(AppLocalizations l) {
+  /// Keep a compact desktop circle inside the lower corner of the field.
+  Widget _sendButton(AppLocalizations l, {bool hasText = true}) {
+    final enabled = hasText && !_busy;
     final scheme = Theme.of(context).colorScheme;
     final progress = _showProgress;
-    return SizedBox(
-      width: _EnterView.height,
-      height: _EnterView.height,
+    final glyphSize = widget.desktop ? 18.0 : 20.0;
+    return SizedBox.square(
+      dimension: widget.desktop
+          ? _EnterView.desktopToolSize
+          : _EnterView.height,
       child: Center(
-        child: SizedBox(
-          width: _EnterView.buttonCircle,
-          height: _EnterView.buttonCircle,
+        child: SizedBox.square(
+          dimension: widget.desktop ? 32 : _EnterView.buttonCircle,
           child: Material(
-            color: scheme.primary,
+            color: hasText || progress
+                ? scheme.primary
+                : scheme.onSurface.withValues(alpha: .12),
             shape: const CircleBorder(),
             child: Semantics(
               button: true,
-              enabled: !_busy,
+              enabled: enabled,
               label: progress ? l.preparingMessage : l.sendMessage,
               child: InkWell(
-                onTap: _busy ? null : widget.onSend,
-                onLongPress: _busy ? null : widget.onSchedule,
+                onTap: enabled ? widget.onSend : null,
+                onLongPress: enabled ? widget.onSchedule : null,
                 customBorder: const CircleBorder(),
                 splashColor: Colors.white24,
                 highlightColor: Colors.white10,
                 child: Center(
                   child: progress
                       ? SizedBox.square(
-                          dimension: 20,
+                          dimension: glyphSize,
                           child: MediaQuery.disableAnimationsOf(context)
                               ? Icon(
                                   Icons.hourglass_empty,
-                                  size: 20,
+                                  size: glyphSize,
                                   color: scheme.onPrimary,
                                 )
                               : CircularProgressIndicator(
@@ -854,8 +892,10 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
                         )
                       : Icon(
                           Icons.send,
-                          size: widget.desktop ? 20 : _EnterView.glyph,
-                          color: scheme.onPrimary,
+                          size: widget.desktop ? glyphSize : _EnterView.glyph,
+                          color: hasText
+                              ? scheme.onPrimary
+                              : scheme.onSurface.withValues(alpha: .38),
                         ),
                 ),
               ),
@@ -876,12 +916,13 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
         : _glyphColor(tg);
     final icon = Icon(
       _recording && _cancelArmed ? Icons.delete_outline : Icons.mic,
-      size: _EnterView.glyph,
+      size: widget.desktop ? _EnterView.desktopGlyph : _EnterView.glyph,
       color: enabled ? color : color.withValues(alpha: 0.5),
     );
-    return SizedBox(
-      width: _EnterView.height,
-      height: _EnterView.height,
+    return SizedBox.square(
+      dimension: widget.desktop
+          ? _EnterView.desktopToolSize
+          : _EnterView.height,
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _beginRecord,
@@ -897,6 +938,31 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar>
       ),
     );
   }
+}
+
+class _DesktopTool extends StatelessWidget {
+  const _DesktopTool({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    iconSize: _EnterView.desktopGlyph,
+    padding: EdgeInsets.zero,
+    style: IconButton.styleFrom(
+      minimumSize: const Size.square(_EnterView.desktopToolSize),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    tooltip: tooltip,
+    icon: Icon(icon),
+    color: Theme.of(context).colorScheme.onSurfaceVariant,
+    onPressed: onPressed,
+  );
 }
 
 /// Hover previews the menu without taking focus from a draft. A click or
@@ -1034,16 +1100,9 @@ class _DesktopAttachMenuState extends State<_DesktopAttachMenu>
         onExit: _onExit,
         child: TooltipVisibility(
           visible: !menu.isOpen,
-          child: IconButton(
-            iconSize: 22,
-            padding: EdgeInsets.zero,
-            style: IconButton.styleFrom(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+          child: _DesktopTool(
             tooltip: widget.tooltip,
-            icon: const Icon(Icons.attach_file),
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            icon: Icons.attach_file,
             onPressed: enabled ? _activate : null,
           ),
         ),

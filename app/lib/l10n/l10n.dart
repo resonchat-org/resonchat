@@ -19,6 +19,20 @@ extension ListFormatting on AppLocalizations {
 }
 
 extension ChatDateFormatting on AppLocalizations {
+  String chatDayLabel(DateTime timestamp, {bool preview = false}) {
+    final date = timestamp.toLocal();
+    final now = DateTime.now();
+    final day = DateTime(date.year, date.month, date.day);
+    if (day == DateTime(now.year, now.month, now.day)) {
+      if (!preview) return today;
+      final hour = date.hour.toString().padLeft(2, '0');
+      final minute = date.minute.toString().padLeft(2, '0');
+      return '$hour:$minute';
+    }
+    if (day == DateTime(now.year, now.month, now.day - 1)) return yesterday;
+    return preview ? chatListDate(date) : chatDate(date);
+  }
+
   String chatDate(DateTime date) => DateFormat.yMMMMd(localeName).format(date);
 
   String chatListDate(DateTime date) =>

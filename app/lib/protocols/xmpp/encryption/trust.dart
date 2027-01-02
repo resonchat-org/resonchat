@@ -21,15 +21,4 @@ extension OmemoTrust on FingerprintTrust {
     'blind' => FingerprintTrust.blind,
     _ => FingerprintTrust.undecided,
   };
-
-  /// Lower trust wins when a message encrypts to several devices.
-  static FingerprintTrust minOf(Iterable<FingerprintTrust> values) {
-    var best = FingerprintTrust.verified;
-    var any = false;
-    for (final t in values) {
-      any = true;
-      if (t.index < best.index) best = t;
-    }
-    return any ? best : FingerprintTrust.undecided;
-  }
 }

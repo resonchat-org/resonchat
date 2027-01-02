@@ -28,7 +28,10 @@ enum InboundResult { silent, incoming, highlighted, read }
 
 /// Domain rules for chat messages. Persistence stays on [AccountDatabase].
 class XmppMessageStore {
-  XmppMessageStore(this._db);
+  XmppMessageStore(this._db, {FingerprintTrustStore? trust})
+    : _trust = trust ?? FingerprintTrustStore(_db);
+
+  final FingerprintTrustStore _trust;
 
   final AccountDatabase _db;
 
@@ -738,7 +741,7 @@ class XmppMessageStore {
     });
   }
 
-  /// Gajim: own encrypted rows are VERIFIED; peer rows snapshot aggregate
+  /// Gajim: own encrypted rows are VERIFIED; peer rows snapshot sender
   /// trust at receive time and are never rewritten when trust later changes.
   Future<String> _encWireForInbound(
     InboundMessage msg, {
@@ -747,10 +750,15 @@ class XmppMessageStore {
     final track = msg.track ?? Track.none;
     if (track == Track.none) return EncModeToken.none.wire;
     if (fromMe) return EncModeToken.forOutgoing(track).wire;
-    final trust = await FingerprintTrustStore(_db).aggregateActiveTrust(
-      msg.from.toBare().toString(),
-      omemo2: track == Track.pqOmemo,
-    );
+    final sender = msg.decryptedSender;
+    final trust = !msg.decrypted || sender == null
+        ? null
+        : await _trust.receivedTrust(
+            sender.jid,
+            sender.deviceId,
+            sender.fingerprint,
+            omemo2: track == Track.pqOmemo,
+          );
     return EncModeToken.of(track, trust: trust).wire;
   }
 

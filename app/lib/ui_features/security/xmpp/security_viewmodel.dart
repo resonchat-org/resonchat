@@ -227,33 +227,17 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
     } catch (_) {}
   }
 
-  /// Merge a fresh snapshot while keeping local trust choices staged before
-  /// an asynchronous refresh landed.
   List<PeerFingerprintRow> _mergeRows(
     List<PeerFingerprintRow> incoming,
-    List<PeerFingerprintRow>? current,
-  ) {
-    final staged = <FingerprintIdentity, FingerprintTrust>{};
-    for (final row in current ?? const <PeerFingerprintRow>[]) {
-      final key = row.identity;
-      final base = _committedTrust[key];
-      if (base != null && base != row.trust) staged[key] = row.trust;
-    }
-    for (final row in incoming) {
-      _committedTrust[row.identity] = row.trust;
-    }
-    return [
-      for (final row in incoming)
-        if (row.requiresVerification ||
-            (review != null && !review!.includes(row)))
-          row
-        else if ((staged[row.identity] ?? review?.choices?.choice(row))
-            case final trust?)
-          row.copyWith(trust: trust)
-        else
-          row,
-    ];
-  }
+    List<PeerFingerprintRow>? current, {
+    Set<String>? refreshedOwners,
+  }) => mergeFingerprintRows(
+    incoming,
+    current: current,
+    committed: _committedTrust,
+    review: review,
+    refreshedOwners: refreshedOwners,
+  );
 
   void _publishPeerRows(
     List<PeerFingerprintRow> rows, {
@@ -272,8 +256,7 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
   /// Stage a trust choice for [row]; persisted by [commitTrusts].
   void setPeerTrust(PeerFingerprintRow row, FingerprintTrust trust) {
     final key = row.identity;
-    if (row.requiresVerification ||
-        trust == FingerprintTrust.verified ||
+    if (!row.trustChoices.contains(trust) ||
         (review != null && !review!.includes(row))) {
       return;
     }
@@ -300,14 +283,9 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
       final owners = only == null ? {...members, ?state.ownJid} : {only};
       final peers = await _security.refresh(owners);
       if (!ref.mounted) return;
-      _publishPeerRows(
-        [
-          for (final row in state.peerRows ?? <PeerFingerprintRow>[])
-            if (!owners.contains(row.peerJid)) row,
-          ...peers,
-        ],
-        refreshing: true,
-        clearError: true,
+      state = state.copyWith(
+        peerRows: _mergeRows(peers, state.peerRows, refreshedOwners: owners),
+        clearPeerError: true,
       );
       if (owners.contains(state.ownJid)) await _loadOwnDevices();
       if (ref.mounted) await _updateIssues(track);
@@ -388,4 +366,38 @@ class SecurityViewModel extends Notifier<SecurityUiState> {
       return false;
     }
   }
+}
+
+/// Keep unsaved choices only while the underlying trust remains unchanged.
+/// Rows outside a partial refresh are UI state, never a persisted snapshot.
+List<PeerFingerprintRow> mergeFingerprintRows(
+  List<PeerFingerprintRow> incoming, {
+  required List<PeerFingerprintRow>? current,
+  required Map<FingerprintIdentity, FingerprintTrust> committed,
+  SendReview? review,
+  Set<String>? refreshedOwners,
+}) {
+  final result = <PeerFingerprintRow>[];
+  final staged = <FingerprintIdentity, FingerprintTrust>{};
+  for (final row in current ?? const <PeerFingerprintRow>[]) {
+    if (refreshedOwners != null && !refreshedOwners.contains(row.peerJid)) {
+      result.add(row);
+      continue;
+    }
+    final base = committed[row.identity];
+    if (base != null && base != row.trust) staged[row.identity] = row.trust;
+  }
+  for (final row in incoming) {
+    final key = row.identity;
+    final previous = committed[key];
+    committed[key] = row.trust;
+    if (row.requiresVerification || (review != null && !review.includes(row))) {
+      result.add(row);
+      continue;
+    }
+    final local = previous == row.trust ? staged[key] : null;
+    final choice = local ?? review?.choices?.choice(row);
+    result.add(choice == null ? row : row.copyWith(trust: choice));
+  }
+  return result;
 }

@@ -106,9 +106,20 @@ void main() {
     );
     await tester.pumpAndSettle();
     checkPosition();
+    expect(
+      tester.getCenter(find.byIcon(Icons.group_outlined)).dx,
+      lessThan(tester.getCenter(find.byIcon(Icons.chevron_right)).dx),
+    );
+    for (final icon in [Icons.group_outlined, Icons.chevron_right]) {
+      expect(tester.getSize(find.byIcon(icon)), const Size.square(24));
+    }
     await tester.tap(find.byIcon(Icons.chevron_right));
     await tester.pumpAndSettle();
     expect(find.text('members'), findsNothing);
+    expect(
+      tester.getCenter(find.byIcon(Icons.group_outlined)).dx,
+      lessThan(tester.getCenter(find.byIcon(Icons.chevron_left)).dx),
+    );
     checkPosition();
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();

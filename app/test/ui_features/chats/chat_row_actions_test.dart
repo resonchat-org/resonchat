@@ -67,6 +67,7 @@ void main() {
   ChatRow row({
     VoidCallback? onOpen,
     String name = 'Bob',
+    DateTime? lastActivity,
     bool pinned = false,
     ChatNotifyMode notifyMode = ChatNotifyMode.all,
     bool unread = false,
@@ -81,7 +82,7 @@ void main() {
       chat: Conversation(
         id: '${name.toLowerCase()}@example.org',
         conversationName: name,
-        lastActivity: DateTime(2026, 1, 2),
+        lastActivity: lastActivity ?? DateTime(2026, 1, 2),
         pinned: pinned,
         notifyMode: notifyMode,
         unreadCount: unread ? 2 : 0,
@@ -104,6 +105,35 @@ void main() {
     expect(await loadChatSwipeAction(prefs), ChatSwipeAction.read);
     await prefs.preferencesDao.setString(prefChatSwipeActionKey, 'corrupt');
     expect(await loadChatSwipeAction(prefs), ChatSwipeAction.archive);
+  });
+
+  testWidgets('chat previews use local calendar days for yesterday', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    await mount(
+      tester,
+      Column(
+        children: [
+          row(
+            lastActivity: DateTime(
+              now.year,
+              now.month,
+              now.day - 1,
+              23,
+              59,
+            ).toUtc(),
+          ),
+          row(
+            name: 'Carol',
+            lastActivity: DateTime(now.year, now.month, now.day, 0, 1),
+          ),
+        ],
+      ),
+    );
+    final l = tester.element(find.byType(ChatRow).first).l10n;
+    expect(find.text(l.yesterday), findsOneWidget);
+    expect(find.text('00:01'), findsOneWidget);
   });
 
   for (final selecting in [false, true]) {

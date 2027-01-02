@@ -34,7 +34,7 @@ class TranscriptNotice extends StatelessWidget {
                   label,
                   time!,
                   style: style,
-                  timeColor: colors.bubbleMeta,
+                  timeColor: colors.bubbleStamp,
                   center: true,
                 ),
         ),

@@ -71,7 +71,10 @@ void main() {
       expect(find.byType(ReadRing), findsOneWidget);
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
       expect(find.text('12:34'), findsOneWidget);
-      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      expect(
+        tester.getSize(find.byIcon(Icons.lock_outline)),
+        const Size.square(12),
+      );
       expect(tester.getRect(find.text('OM')).right, lessThanOrEqualTo(320));
       expect(
         tester.getCenter(find.text('OM')).dy,
@@ -145,14 +148,14 @@ void main() {
             ).unframed;
             expect(decoration.color, colors.background);
             expect(decoration.color!.a, 1);
-            expect(tester.widget<Text>(time).style?.color, colors.bubbleError);
+            expect(tester.widget<Text>(time).style?.color, colors.bubbleStamp);
             expect(
               tester.widget<Icon>(find.byIcon(Icons.error_outline)).color,
-              colors.bubbleError,
+              colors.bubbleStamp,
             );
             expect(
               tester.widget<Icon>(find.byIcon(Icons.lock_outline)).color,
-              colors.bubbleMeta,
+              colors.bubbleStamp,
             );
             expect(
               find.descendant(of: capsule, matching: find.text('OLM')),
@@ -209,6 +212,9 @@ void main() {
                         time: DateTime(2026, 1, 1, 12, 34),
                         side: mine ? BubbleSide.outgoing : BubbleSide.incoming,
                         mine: mine,
+                        encMode: const MessageSecurity.encrypted(
+                          EncryptionScheme.pqOmemo,
+                        ),
                         edited: true,
                         mentionsMe: true,
                         highlightNicks: const ['Alice'],
@@ -230,22 +236,31 @@ void main() {
             expect(message.linkStyle?.decoration, TextDecoration.underline);
             expect(message.mentionStyle?.fontWeight, FontWeight.w700);
             expect(message.mentionStyle?.color, colors.bubbleLink);
+            expect(
+              tester.widget<Text>(find.text('PQ')).style?.color,
+              colors.bubbleStamp,
+            );
+            expect(
+              tester.widget<Icon>(find.byIcon(Icons.lock)).color,
+              colors.bubbleStamp,
+            );
+            expect(colors.bubbleStamp, isNot(colors.bubbleBody));
             final edited = tester
                 .element(find.byType(MessageBubble))
                 .l10n
                 .edited;
             expect(
               tester.widget<Text>(find.text(edited)).style?.color,
-              colors.bubbleMeta,
+              colors.bubbleStamp,
             );
             expect(
               tester.widget<Text>(find.text('12:34')).style?.color,
-              mine ? colors.bubbleError : colors.bubbleMeta,
+              colors.bubbleStamp,
             );
             if (mine) {
               expect(
                 tester.widget<Icon>(find.byIcon(Icons.error_outline)).color,
-                colors.bubbleError,
+                colors.bubbleStamp,
               );
             }
           }

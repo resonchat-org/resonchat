@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Key trust screen aligned with monocles TrustKeysActivity: own key card,
-// one card per contact, fingerprint rows with switch / verified icon, QR
+// one card per contact, fingerprint rows with a trust menu, QR
 // scanning and a Cancel / Done bar. Trust choices commit on Done.
 
 import 'dart:async';
@@ -201,19 +201,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     if (mounted) DesktopWindows.finish(context);
   }
 
-  Future<void> _confirmDistrust(PeerFingerprintRow row) async {
-    final l10n = context.l10n;
-    final ok = await showConfirmationDialog(
-      context,
-      title: l10n.distrustOmemoKey,
-      body: l10n.distrustOmemoKeyText,
-      actionLabel: l10n.distrustOmemoKey,
-      destructive: true,
-    );
-    if (ok != true || !mounted) return;
-    ref.read(_provider.notifier).setPeerTrust(row, FingerprintTrust.untrusted);
-  }
-
   Future<void> _confirmRemoveOwnDevice(PeerFingerprintRow row) async {
     final l10n = context.l10n;
     if (row.trust == FingerprintTrust.verified) {
@@ -250,12 +237,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       ),
       Offset.zero & overlay.size,
     );
-    final verified = row.trust == FingerprintTrust.verified;
-    final canDistrust =
-        verified ||
-        (!row.active &&
-            (row.trust == FingerprintTrust.blind ||
-                row.trust == FingerprintTrust.verified));
     final choice = await showMenu<String>(
       context: context,
       position: position,
@@ -270,24 +251,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             ],
           ),
         ),
-        if (canDistrust)
-          PopupMenuItem(
-            value: 'distrust',
-            child: Row(
-              children: [
-                Icon(
-                  Icons.gpp_bad_outlined,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  l10n.distrustOmemoKey,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-            ),
-          ),
         if (allowRemove && !row.active)
           PopupMenuItem(
             value: 'remove',
@@ -311,8 +274,6 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     if (!mounted || choice == null) return;
     if (choice == 'copy') {
       await _copyFingerprint(row.shownFingerprint);
-    } else if (choice == 'distrust') {
-      await _confirmDistrust(row);
     } else if (choice == 'remove') {
       await _confirmRemoveOwnDevice(row);
     }
@@ -342,22 +303,35 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         Track.omemo;
     final review = widget.review;
     final notifier = ref.read(provider.notifier);
-    Widget trustRow(PeerFingerprintRow row, {required bool own}) => _PeerKeyRow(
-      row: row,
-      onTrustChanged: (trust) => notifier.setPeerTrust(row, trust),
-      onMenu: (rowContext) =>
-          unawaited(_showRowMenu(rowContext, row, allowRemove: own)),
-      onTapVerified: () => AppNotice.of(
-        context,
-      ).info('${l10n.thisDeviceHasBeenVerified} ${l10n.longPressToDistrust}'),
-      onTapInactive: () =>
-          AppNotice.of(context).info(l10n.thisDeviceIsNoLongerInUse),
-      onRemove: own && !row.active && row.trust != FingerprintTrust.verified
-          ? () => unawaited(_confirmRemoveOwnDevice(row))
-          : null,
-    );
-
     void copy(String fingerprint) => unawaited(_copyFingerprint(fingerprint));
+    Widget trustRow(PeerFingerprintRow row, {required bool own}) => Builder(
+      builder: (rowContext) {
+        void menu() =>
+            unawaited(_showRowMenu(rowContext, row, allowRemove: own));
+        return InkWell(
+          onLongPress: menu,
+          onSecondaryTap: menu,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FingerprintHeader(
+                  row: row,
+                  onSelected: ui.saving
+                      ? null
+                      : (trust) => notifier.setPeerTrust(row, trust),
+                ),
+                _FingerprintText(
+                  fingerprint: row.shownFingerprint,
+                  muted: !row.active,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
     if (review != null) {
       if (!ui.peerLoading) _lastReview = ui;
       return SendReviewPanel(
@@ -460,11 +434,10 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
         length: row.shownFingerprint.length,
         hybrid: row.omemo2,
         active: row.active,
-        pending: row.trust == FingerprintTrust.undecided,
         issue: issueFor(row),
         previous: row.previousFingerprint?.length,
         digits: row.deviceId.toString().length,
-        trustLabel: issueFor(row) == null ? null : row.trust,
+        trustLabel: row.trust,
       ),
       () {
         final issue = issueFor(row);
@@ -801,192 +774,62 @@ class _KeyDelegate extends SliverChildBuilderDelegate {
   ) => layout.total;
 }
 
-class _KeyRow extends StatelessWidget {
-  const _KeyRow({
-    required this.fingerprint,
-    required this.keyType,
-    this.action,
-    this.actionWidth = 48,
-    this.muted = false,
-    this.deviceTitle,
-    this.onCopy,
-    this.onLongPress,
-    this.onSecondaryTap,
-    this.onTap,
-  });
-
+class _FingerprintText extends StatelessWidget {
+  const _FingerprintText({required this.fingerprint, this.muted = false});
   final String fingerprint;
-  final String keyType;
-  final Widget? action;
-  final double actionWidth;
   final bool muted;
-  final String? deviceTitle;
-  final VoidCallback? onCopy;
-  final VoidCallback? onLongPress;
-  final VoidCallback? onSecondaryTap;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final keyColor = muted ? scheme.onSurfaceVariant : scheme.onSurface;
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (deviceTitle case final title?)
-                  Text(title, style: theme.textTheme.titleSmall),
-                Text(
-                  formatFingerprint(fingerprint),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontFamily: 'monospace',
-                    color: keyColor,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                if (muted) StatusLabel(context.l10n.omemoFingerprintInactive),
-                Text(
-                  keyType,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: muted ? scheme.onSurfaceVariant : scheme.onSurface,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: actionWidth,
-            height: 48,
-            child: Center(
-              child:
-                  action ??
-                  (onCopy == null
-                      ? const SizedBox.shrink()
-                      : IconButton(
-                          tooltip: context.l10n.copyFingerprint,
-                          onPressed: onCopy,
-                          iconSize: 20,
-                          icon: const Icon(Icons.copy_outlined),
-                        )),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (onLongPress == null && onSecondaryTap == null && onTap == null) {
-      return row;
-    }
-    return Builder(
-      builder: (rowContext) => InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress == null ? null : () => onLongPress!(),
-        onSecondaryTap: onSecondaryTap,
-        child: row,
+    return Text(
+      formatFingerprint(fingerprint),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        fontFamily: 'monospace',
+        color: muted
+            ? theme.colorScheme.onSurfaceVariant
+            : theme.colorScheme.onSurface,
+        height: 1.4,
       ),
     );
   }
 }
 
-class _PeerKeyRow extends StatelessWidget {
-  const _PeerKeyRow({
-    required this.row,
-    required this.onTrustChanged,
-    required this.onMenu,
-    required this.onTapVerified,
-    required this.onTapInactive,
-    this.onRemove,
+class _KeyRow extends StatelessWidget {
+  const _KeyRow({
+    required this.fingerprint,
+    required this.keyType,
+    required this.onCopy,
   });
-
-  final PeerFingerprintRow row;
-  final ValueChanged<FingerprintTrust> onTrustChanged;
-  final ValueChanged<BuildContext> onMenu;
-  final VoidCallback onTapVerified;
-  final VoidCallback onTapInactive;
-  final VoidCallback? onRemove;
+  final String fingerprint;
+  final String keyType;
+  final VoidCallback onCopy;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final verified = row.trust == FingerprintTrust.verified;
-    final inactive = !row.active;
-    final label = l10n.trustDeviceFingerprint(
-      row.deviceId,
-      row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName,
-    );
-    final Widget action;
-    if (verified) {
-      action = Icon(
-        Icons.verified_user,
-        size: 26,
-        color: inactive
-            ? scheme.primary.withValues(alpha: 0.44)
-            : scheme.primary,
-      );
-    } else if (inactive) {
-      action = onRemove == null
-          ? Switch(value: false, onChanged: null)
-          : IconButton(
-              tooltip: l10n.removeDevice,
-              onPressed: onRemove,
-              iconSize: 20,
-              icon: const Icon(Icons.delete_outline),
-            );
-    } else {
-      final blind = row.trust == FingerprintTrust.blind;
-      final toggle = Switch(
-        value: blind,
-        thumbIcon: blind
-            ? const WidgetStatePropertyAll(Icon(Icons.warning_amber_rounded))
-            : null,
-        onChanged: (value) => onTrustChanged(
-          value ? FingerprintTrust.blind : FingerprintTrust.untrusted,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _FingerprintText(fingerprint: fingerprint),
+              const SizedBox(height: 2),
+              Text(keyType, style: Theme.of(context).textTheme.labelMedium),
+            ],
+          ),
         ),
-      );
-      action = row.trust == FingerprintTrust.undecided
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: l10n.distrustOmemoKey,
-                  icon: const Icon(Icons.gpp_bad_outlined),
-                  onPressed: () => onTrustChanged(FingerprintTrust.untrusted),
-                ),
-                toggle,
-              ],
-            )
-          : Tooltip(
-              message: blind
-                  ? l10n.fingerprintTrustBlindSummary
-                  : l10n.fingerprintTrustUntrustedSummary,
-              child: toggle,
-            );
-    }
-    return Builder(
-      builder: (rowContext) => _KeyRow(
-        fingerprint: row.shownFingerprint,
-        deviceTitle: label,
-        keyType: FingerprintTrustTile.trustLabel(l10n, row.trust),
-        action: action,
-        actionWidth: !inactive && row.trust == FingerprintTrust.undecided
-            ? 112
-            : 48,
-        muted: inactive,
-        onTap: verified ? onTapVerified : (inactive ? onTapInactive : null),
-        onLongPress: () => onMenu(rowContext),
-        onSecondaryTap: () => onMenu(rowContext),
-      ),
-    );
-  }
+        const SizedBox(width: 8),
+        IconButton(
+          tooltip: context.l10n.copyFingerprint,
+          onPressed: onCopy,
+          iconSize: 20,
+          icon: const Icon(Icons.copy_outlined),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ErrorCard extends StatelessWidget {

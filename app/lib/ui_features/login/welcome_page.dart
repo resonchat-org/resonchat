@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // First-run onboarding. Mirrors monocles chat's swipeable welcome slides and
-// Telegram Desktop's calm, centered intro before handing off to sign-in or
-// account creation.
+// Telegram Desktop's calm, centered intro before handing off to sign-in.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,11 +15,7 @@ import 'package:resonchat/ui_core/layout/app_layout.dart';
 import 'package:resonchat/ui_core/theme/motion.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
-import 'package:resonchat/ui_core/widgets/loading_overlay.dart';
-import 'package:resonchat/ui_features/login/account_type_page.dart';
 import 'package:resonchat/ui_features/login/auth_layout.dart';
-import 'package:resonchat/ui_features/login/backup_restore.dart';
-import 'package:resonchat/ui_features/login/login_page.dart';
 
 class WelcomePage extends ConsumerStatefulWidget {
   const WelcomePage({super.key});
@@ -29,8 +24,7 @@ class WelcomePage extends ConsumerStatefulWidget {
   ConsumerState<WelcomePage> createState() => _WelcomePageState();
 }
 
-class _WelcomePageState extends ConsumerState<WelcomePage>
-    with BackupRestoreAction {
+class _WelcomePageState extends ConsumerState<WelcomePage> {
   static const _pageCount = 4;
   final _controller = PageController();
   int _page = 0;
@@ -89,10 +83,6 @@ class _WelcomePageState extends ConsumerState<WelcomePage>
 
   void _signIn() => Navigator.of(context).pushNamed('/login');
 
-  void _createAccount() =>
-      Navigator.of(context)
-          .push(AppPageRoute<void>(builder: (_) => const AccountTypePage()));
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -143,22 +133,11 @@ class _WelcomePageState extends ConsumerState<WelcomePage>
                   onNext: _failed && _page == 2
                       ? null
                       : () => _goToPage(_page + 1),
-                  onCreateAccount: importingBackup ? null : _createAccount,
-                  onSignIn: importingBackup ? null : _signIn,
-                  restoreButton: restoreBackupButton(
-                    onImported: () =>
-                        Navigator.of(context)
-                            .pushNamedAndRemoveUntil('/chats', (_) => false),
-                    onPending: (restore) => Navigator.of(context).push(
-                      AppPageRoute<void>(
-                        builder: (_) => LoginPage(pendingRestore: restore),
-                      ),
-                    ),
-                  ),
+                  onFinish: _failed || _saving ? null : _signIn,
                 ),
               ],
             ),
-            if (_page > 0)
+            if (_page > 0 && _page < _pageCount - 1)
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(8),
@@ -169,12 +148,6 @@ class _WelcomePageState extends ConsumerState<WelcomePage>
               const Positioned.fill(
                 child: AbsorbPointer(
                   child: Center(child: CircularProgressIndicator()),
-                ),
-              ),
-            if (backupImportWorking)
-              Positioned.fill(
-                child: LoadingOverlay(
-                  semanticsLabel: context.l10n.migrationImporting,
                 ),
               ),
           ],
@@ -557,18 +530,14 @@ class _ActionPanel extends StatelessWidget {
     required this.pageCount,
     required this.desktop,
     required this.onNext,
-    required this.onCreateAccount,
-    required this.onSignIn,
-    required this.restoreButton,
+    required this.onFinish,
   });
 
   final int page;
   final int pageCount;
   final bool desktop;
   final VoidCallback? onNext;
-  final VoidCallback? onCreateAccount;
-  final VoidCallback? onSignIn;
-  final Widget restoreButton;
+  final VoidCallback? onFinish;
 
   @override
   Widget build(BuildContext context) {
@@ -583,20 +552,12 @@ class _ActionPanel extends StatelessWidget {
     final actions = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (last) ...[
-          FilledButton(
-            onPressed: onCreateAccount,
-            child: Text(l10n.createAccount),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton(
-            onPressed: onSignIn,
-            child: Text(l10n.onboardingSignIn),
-          ),
-        ] else
-          FilledButton(onPressed: onNext, child: Text(l10n.nextAction)),
-        const SizedBox(height: 2),
-        restoreButton,
+        FilledButton(
+          onPressed: last ? onFinish : onNext,
+          child: Text(last ? l10n.onboardingFinish : l10n.nextAction),
+        ),
+        if (!last)
+          TextButton(onPressed: onFinish, child: Text(l10n.onboardingSkip)),
       ],
     );
     return Material(

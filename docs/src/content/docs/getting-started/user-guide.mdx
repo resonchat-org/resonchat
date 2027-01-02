@@ -92,8 +92,14 @@ previous selection. Open a result to read the message in context.
 
     Classic OMEMO and PQ-OMEMO use separate device lists. If encrypted sending stops, check that
     your contact has a device supporting the selected mode. Review **Their fingerprints**
-    in the contact's encryption details. Compare fingerprints with your contact
-    over a trusted channel and turn off trust for devices you don't recognize.
+    in the contact's encryption details. Open the trust menu on the right of a device to change its trust level.
+
+    - **Verified** means you compared the fingerprint with your contact over a trusted channel.
+    - **Blind trust** lets the device receive encrypted messages without that check.
+    - **Untrusted** excludes the device from encrypted messages.
+
+    Choose a trust level for every active **Undecided** device before sending.
+    If a device key changes unexpectedly, verify the new fingerprint separately.
 
     If you see **Send without encryption?**, cancel to keep the message private.
   </TabItem>
@@ -130,7 +136,7 @@ that still has your keys available while you try to recover them.
 
 ## Move an account
 
-1. Open **Settings → Backup and migration → Export migration files** on the
+1. Open **Settings → Data management → Export migration files** on the
    source device. Select the accounts. Each file uses its own account’s
    sign-in password. If it isn’t stored on this device, as with Matrix,
    enter it when prompted. Check it carefully: the app uses what you enter
@@ -141,7 +147,7 @@ that still has your keys available while you try to recover them.
    account. Choose **Import migration file** and select the file. Use the
    account password from the time of export, even if you’ve changed it since.
    Older files still require the separate password set when you exported them.
-   On a fresh install, **Restore from backup** on welcome or sign-in accepts
+   On a fresh install, **Restore from backup** on the sign-in screen accepts
    ResonChat, Conversations, monocles and FluffyChat files, then asks you to
    sign in to the account in the file. Megolm key exports stay in Settings.
 
@@ -193,20 +199,13 @@ Remote translation services receive the original text of messages you choose to
 translate, including decrypted text. OpenAI-compatible services may charge for usage.
 Translating a message does not change what you send.
 
-When a received message appears to be entirely in another language, a translation
-bar appears under the chat header. Detection runs on your device. It compares
-writing systems, so it may miss languages that share a script.
+To translate incoming messages automatically, choose **Auto-translate this chat**
+in the chat header or its menu. If you configure a service first, choose the
+action again to enable it. A remote service receives incoming text as it appears
+on screen, including messages in your own language, decrypted messages and older
+messages you scroll to. The app remembers your choice for this chat and service.
 
-Select **Auto-translate to English?** (or the equivalent in your interface
-language) to turn translation on for this chat. If prompted, configure a service
-first, then select the bar again. Once you confirm, the service receives eligible
-messages as they appear on screen, including older messages you scroll to. The
-choice is remembered for this chat. Changing services requires a new confirmation.
-
-Choose **Show original** to stop and hide automatic translations. Manual and
-sender-provided translations remain. Choose **⋯ → Hide translation bar** to stop
-and dismiss the bar for this chat. Use **Undo** or **Show translation bar** in
-the chat header to bring it back without switching automatic translation on.
+Choose **Show original** to stop. Manual and sender-provided translations remain.
 
 ## Set up automatic replies
 

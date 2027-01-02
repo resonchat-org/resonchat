@@ -70,7 +70,7 @@ void main() {
           final label = find.descendant(of: pill, matching: find.text(text));
           final stamp = find.descendant(of: pill, matching: find.text(time));
           expect(tester.widget<Text>(label).style!.color, colors.bubbleBody);
-          expect(tester.widget<Text>(stamp).style!.color, colors.bubbleMeta);
+          expect(tester.widget<Text>(stamp).style!.color, colors.bubbleStamp);
           for (final child in [label, stamp]) {
             final bounds = tester.getRect(child);
             expect(rect.deflate(3).intersect(bounds), bounds);

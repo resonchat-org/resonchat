@@ -111,8 +111,17 @@ class DesktopChatColumns extends ConsumerWidget {
                 available
                     ? IconButton(
                         tooltip: visible ? l.hideMembers : l.showMembers,
-                        icon: Icon(
-                          visible ? Icons.chevron_right : Icons.chevron_left,
+                        padding: const EdgeInsets.all(4),
+                        icon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.group_outlined),
+                            Icon(
+                              visible
+                                  ? Icons.chevron_right
+                                  : Icons.chevron_left,
+                            ),
+                          ],
                         ),
                         onPressed: toggle,
                       )

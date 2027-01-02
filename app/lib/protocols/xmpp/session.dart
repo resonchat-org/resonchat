@@ -61,7 +61,7 @@ class XmppSession implements AccountSession {
     required this.account,
     required this.db,
     required this.xmpp,
-  }) : messages = XmppMessageStore(db),
+  }) : messages = XmppMessageStore(db, trust: xmpp.fingerprintTrust),
        roster = XmppRosterStore(db) {
     // A bounce can arrive long after the conversation page has closed.
     calls = XmppCalls(this);

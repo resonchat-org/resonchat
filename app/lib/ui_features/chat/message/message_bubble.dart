@@ -576,7 +576,7 @@ class MessageBubble extends StatelessWidget {
                                   child: Text(
                                     context.l10n.edited,
                                     style: theme.textTheme.labelSmall?.copyWith(
-                                      color: metadata.bubbleMeta,
+                                      color: metadata.bubbleStamp,
                                     ),
                                   ),
                                 ),
@@ -1125,9 +1125,7 @@ class _MetaRow extends StatelessWidget {
       delivered: isDelivered,
       sent: status == MessageSendStatus.send,
     );
-    final tickColor = isFailed ? colors.bubbleError : colors.bubbleMeta;
-    final warn = encMode.emphasizeWarning;
-    final labelColor = warn ? colors.bubbleError : colors.bubbleMeta;
+    final stamp = colors.bubbleStamp;
     final l10n = context.l10n;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -1136,7 +1134,7 @@ class _MetaRow extends StatelessWidget {
           _timeText,
           style: theme.textTheme.labelSmall?.copyWith(
             height: 1.1,
-            color: tickColor,
+            color: stamp,
           ),
         ),
         if (ticks != null) ...[
@@ -1144,8 +1142,8 @@ class _MetaRow extends StatelessWidget {
           Semantics(
             label: messageDeliveryLabel(l10n, status),
             child: pending
-                ? _SendingClock(color: tickColor)
-                : Icon(ticks, size: _receiptSize, color: tickColor),
+                ? _SendingClock(color: stamp)
+                : Icon(ticks, size: _receiptSize, color: stamp),
           ),
         ],
         const SizedBox(width: 5),
@@ -1154,7 +1152,7 @@ class _MetaRow extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(encMode.icon, size: 13, color: labelColor),
+              MessageSecurityIcon(encMode, size: 12, color: stamp),
               const SizedBox(width: 2),
               Text(
                 encMode.label,
@@ -1162,7 +1160,7 @@ class _MetaRow extends StatelessWidget {
                   height: 1.1,
                   fontWeight: FontWeight.w500,
                   letterSpacing: 0.3,
-                  color: labelColor,
+                  color: stamp,
                 ),
               ),
             ],
@@ -1258,15 +1256,6 @@ class DateSeparator extends StatelessWidget {
 
   final DateTime date;
 
-  String _label(AppLocalizations l10n) {
-    final now = DateTime.now();
-    if (DateUtils.isSameDay(date, now)) return l10n.today;
-    if (DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, -1))) {
-      return l10n.yesterday;
-    }
-    return l10n.chatDate(date);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1283,7 +1272,7 @@ class DateSeparator extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             child: Text(
-              _label(l10n),
+              l10n.chatDayLabel(date),
               style: theme.textTheme.labelSmall?.copyWith(
                 color: scheme.onPrimary,
                 fontWeight: FontWeight.w600,

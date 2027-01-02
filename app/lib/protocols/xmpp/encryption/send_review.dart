@@ -23,7 +23,7 @@ class ReviewChoices {
     FingerprintTrust original,
     FingerprintTrust choice,
   ) {
-    if (row.requiresVerification || choice == FingerprintTrust.verified) {
+    if (!row.trustChoices.contains(choice)) {
       return;
     }
     if (choice == original) {
@@ -51,6 +51,7 @@ class SendReview {
     this.tokens = const {},
     this.available = const {},
     this.identities = const {},
+    this.unavailableDecisions = const {},
     this.refresh,
     this.choices,
   });
@@ -59,14 +60,22 @@ class SendReview {
   final KeyIssues issues;
   final Map<KeyTarget, (String, String?)> identities;
 
-  bool includes(PeerFingerprintRow row) =>
-      row.active &&
-      !row.requiresVerification &&
-      row.omemo2 == (track == Track.pqOmemo) &&
-      !issues.containsKey(row.target) &&
-      (identities.isEmpty || identities[row.target]?.$1 == row.fingerprint) &&
-      (available.isEmpty ||
-          available[row.peerJid]?.contains(row.deviceId) == true);
+  /// Known keys that still need a decision despite a failed list or bundle.
+  final Map<KeyTarget, String> unavailableDecisions;
+
+  bool includes(PeerFingerprintRow row) {
+    if (!row.active ||
+        row.requiresVerification ||
+        row.omemo2 != (track == Track.pqOmemo)) {
+      return false;
+    }
+    if (unavailableDecisions[row.target] == row.fingerprint) return true;
+    return !issues.containsKey(row.target) &&
+        (identities.isEmpty || identities[row.target]?.$1 == row.fingerprint) &&
+        (available.isEmpty ||
+            available[row.peerJid]?.contains(row.deviceId) == true);
+  }
+
   final Set<String> tokens;
   final Map<String, Set<int>> available;
   final Future<SendReview?> Function(String? only)? refresh;
@@ -141,7 +150,10 @@ class ReviewMember {
       .where((d) => d.issue == null && d.row?.trust.allowsEncrypt == true)
       .length;
   bool get undecided => devices.values.any(
-    (d) => d.issue == null && d.row?.trust == FingerprintTrust.undecided,
+    (d) =>
+        d.issue != KeyIssue.security &&
+        d.row?.active == true &&
+        d.row?.trust == FingerprintTrust.undecided,
   );
   bool get needsAttention =>
       listIssue != null ||
@@ -165,6 +177,16 @@ extension ReviewMembers on SendReview {
     }
     for (final row in rows) {
       if (row.omemo2 != (track == Track.pqOmemo)) continue;
+      if (unavailableDecisions.containsKey(row.target)) {
+        if (includes(row)) {
+          final member = owner(row.peerJid);
+          member.devices[row.deviceId] = (
+            row: row,
+            issue: issues[row.target] ?? member.listIssue,
+          );
+        }
+        continue;
+      }
       final issue = row.requiresVerification
           ? KeyIssue.security
           : issues[row.target];

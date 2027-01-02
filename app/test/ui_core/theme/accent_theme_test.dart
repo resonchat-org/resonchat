@@ -101,7 +101,10 @@ void main() {
             Color.alphaBlend(scheme.onSurface.withValues(alpha: .07), expected),
           );
           for (final colors in [bubble, bubble.quote, bubble.unframed]) {
+            expect(colors.bubbleStamp.r, colors.bubbleStamp.g);
+            expect(colors.bubbleStamp.g, colors.bubbleStamp.b);
             for (final ink in [
+              colors.bubbleStamp,
               colors.bubbleBody,
               colors.bubbleLink,
               colors.bubbleMeta,

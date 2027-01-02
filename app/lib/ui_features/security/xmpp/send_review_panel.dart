@@ -64,6 +64,11 @@ class _SendReviewPanelState extends State<SendReviewPanel> {
         ui.peerError == null &&
         ready > 0 &&
         !owners.any((o) => o.undecided) &&
+        review.unavailableDecisions.keys.every(
+          (target) => owners.any(
+            (o) => o.jid == target.jid && o.devices[target.device]?.row != null,
+          ),
+        ) &&
         owners.every(
           (o) =>
               review.available[o.jid]?.every(
@@ -131,18 +136,24 @@ class _SendReviewPanelState extends State<SendReviewPanel> {
       }
       for (final entry in member.devices.entries) {
         final (:row, :issue) = entry.value;
-        addDevice(
-          () => issue == null
-              ? widget.trustRow(row!)
-              : DeviceIssue(
-                  track: review.track,
-                  device: entry.key,
-                  row: row,
-                  issue: issue,
-                  retry: retryOwner,
-                  copy: widget.copy,
-                ),
-        );
+        addDevice(() {
+          final decision =
+              row != null &&
+              review.unavailableDecisions.containsKey(row.target);
+          if (issue == null ||
+              (decision && !review.issues.containsKey(row.target))) {
+            return widget.trustRow(row!);
+          }
+          return DeviceIssue(
+            track: review.track,
+            device: entry.key,
+            row: row,
+            trustRow: decision ? widget.trustRow(row) : null,
+            issue: issue,
+            retry: retryOwner,
+            copy: widget.copy,
+          );
+        });
       }
     }
     return ExpressiveScaffold(

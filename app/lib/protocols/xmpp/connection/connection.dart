@@ -1695,7 +1695,17 @@ class XmppService
       );
       final content = result.content;
       if (content == null) return const PqIncomingResult.ignore();
-      return PqIncomingResult.content(content);
+      return PqIncomingResult.content(
+        content,
+        sender: switch (result.fingerprint) {
+          final fp? => (
+            jid: result.senderJid,
+            deviceId: result.senderDeviceId,
+            fingerprint: fp,
+          ),
+          null => null,
+        },
+      );
     } on pqo.Omemo2CryptoException catch (e) {
       // A copy of a message we already opened (MAM + live, carbon + archive):
       // the original is already shown.

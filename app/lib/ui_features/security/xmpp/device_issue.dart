@@ -19,6 +19,7 @@ class DeviceIssue extends StatelessWidget {
     required this.device,
     required this.issue,
     this.row,
+    this.trustRow,
     this.retry,
     required this.copy,
   });
@@ -27,6 +28,7 @@ class DeviceIssue extends StatelessWidget {
   final int? device;
   final KeyIssue issue;
   final PeerFingerprintRow? row;
+  final Widget? trustRow;
   final VoidCallback? retry;
   final ValueChanged<String> copy;
 
@@ -74,7 +76,9 @@ class DeviceIssue extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (device case final id?) ...[
+          if (trustRow != null)
+            trustRow!
+          else if (device case final id?) ...[
             Text(
               l.trustDeviceFingerprint(
                 id,

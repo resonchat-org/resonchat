@@ -15,14 +15,21 @@
 import 'package:moxxmpp/moxxmpp.dart';
 import 'package:omemo_pq/omemo_pq.dart';
 
+import 'package:resonchat/protocols/xmpp/inbound/inbound_message.dart';
+
 /// What decrypting an inbound PQ stanza produced.
 class PqIncomingResult {
-  const PqIncomingResult.content(Omemo2SceContent this.content)
+  const PqIncomingResult.content(Omemo2SceContent this.content, {this.sender})
     : ignore = false;
 
   /// Nothing to show and nothing went wrong: a key transport / heartbeat,
   /// an empty envelope, a reflection of our own message or a duplicate.
-  const PqIncomingResult.ignore() : content = null, ignore = true;
+  const PqIncomingResult.ignore()
+    : content = null,
+      sender = null,
+      ignore = true;
+
+  final DecryptedSender? sender;
 
   final Omemo2SceContent? content;
   final bool ignore;
@@ -51,7 +58,8 @@ class PqDecryptFailure {
 
 /// Local evidence of opened SCE content, not an outer EME declaration.
 class PqDecryptedData implements StanzaHandlerExtension {
-  const PqDecryptedData();
+  const PqDecryptedData({this.sender});
+  final DecryptedSender? sender;
 }
 
 /// Manager id, so the handler can be found again for diagnostics.
@@ -175,7 +183,7 @@ class PqIncomingManager extends XmppManagerBase {
     // deliver their chat state / markers / receipts / reactions downstream.
     final content = result.content;
     if (content != null) {
-      state.extensions.set(const PqDecryptedData());
+      state.extensions.set(PqDecryptedData(sender: result.sender));
       state.authenticated = true;
     }
     final hasBody = content?.body?.isNotEmpty ?? false;

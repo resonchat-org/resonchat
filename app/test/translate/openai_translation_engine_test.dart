@@ -99,7 +99,6 @@ void main() {
           sourceLang: 'en',
         );
         expect(result.text, '你好');
-        expect(result.detectedSource, isNull);
       },
     );
   }

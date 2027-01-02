@@ -120,6 +120,56 @@ void main() {
     expect(find.text('failed'), findsNothing);
   });
 
+  for (final dark in [false, true]) {
+    testWidgets('desktop global notice clears only the caption, dark=$dark', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          TwoColumnLayout(
+            list: Scaffold(appBar: AppBar(title: const Text('Search'))),
+            detail: const Scaffold(body: Text('Details')),
+          ),
+          accessible: dark,
+        ),
+      );
+      final notices = AppNotice.of(
+        tester.element(find.byType(TwoColumnLayout)),
+      );
+      final colors = <Color>{};
+      for (final icon in [
+        Icons.info_outline,
+        Icons.check_circle_outline,
+        Icons.warning_amber_rounded,
+        Icons.error_outline,
+      ]) {
+        if (icon == Icons.info_outline) notices.info('status');
+        if (icon == Icons.check_circle_outline) notices.success('status');
+        if (icon == Icons.warning_amber_rounded) notices.warning('status');
+        if (icon == Icons.error_outline) notices.error('status');
+        await tester.pumpAndSettle();
+        final card = find
+            .ancestor(of: find.text('status'), matching: find.byType(Material))
+            .first;
+        expect(tester.getRect(card).top, 38 + AppDimens.bannerTopGap);
+        expect(tester.getRect(card).center.dx, 400);
+        final color = tester.widget<Icon>(find.byIcon(icon)).color!;
+        colors.add(color);
+        final bg =
+            tester.widget<Material>(card).color!.computeLuminance() + .05;
+        final fg = color.computeLuminance() + .05;
+        expect(bg > fg ? bg / fg : fg / bg, greaterThanOrEqualTo(3));
+      }
+      expect(colors, hasLength(4));
+      AppNotice.of(tester.element(find.text('Details'))).success('local');
+      await tester.pumpAndSettle();
+      final local = find
+          .ancestor(of: find.text('local'), matching: find.byType(Material))
+          .first;
+      expect(tester.getRect(local).top, 38 + AppDimens.bannerTopGap);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }
+
   testWidgets(
     'desktop notice stays below the title and follows its resizable pane',
     (tester) async {

@@ -42,10 +42,9 @@ extension TranslationEngineIdX on TranslationEngineId {
 }
 
 class TranslationResult {
-  const TranslationResult({required this.text, this.detectedSource});
+  const TranslationResult({required this.text});
 
   final String text;
-  final String? detectedSource;
 }
 
 /// A local or remote translation backend.

@@ -633,12 +633,10 @@ mixin EncryptedSend on OmemoDevices {
       }
       final changes = await trust.identityChanges();
       final stored = <String, List<OmemoIdentity>>{};
+      final unavailableDecisions = <KeyTarget, String>{};
+      final failedOwners = issues.keys.map((key) => key.jid).toSet();
       for (final jid in owners) {
-        if (announced[jid]!.isEmpty &&
-            (changes.isEmpty ||
-                !issues.keys.any((k) => k.jid == jid && k.device != null))) {
-          continue;
-        }
+        if (announced[jid]!.isEmpty && !failedOwners.contains(jid)) continue;
         final rows = stored[jid] = await trust.identitiesFor(
           jid,
           omemo2: track == Track.pqOmemo,
@@ -655,6 +653,23 @@ mixin EncryptedSend on OmemoDevices {
             throw const SendKeysUnavailable();
           }
           issues[key] = KeyIssue.security;
+        }
+        // A remembered lookup failure cannot authorize skipping a known
+        // undecided identity. A decision never makes a failed key available.
+        if (failedOwners.contains(jid)) {
+          final listIssue = issues[(jid: jid, device: null)];
+          for (final row in rows) {
+            final key = (jid: jid, device: row.deviceId);
+            final issue = issues[key] ?? listIssue;
+            if (issue != null &&
+                issue != KeyIssue.security &&
+                row.active &&
+                row.deviceId > 0 &&
+                !changes.containsKey((jid, row.fingerprint)) &&
+                OmemoTrust.parse(row.trust) == FingerprintTrust.undecided) {
+              unavailableDecisions[key] = row.fingerprint;
+            }
+          }
         }
         if (changes.isNotEmpty) {
           announced[jid] = {
@@ -685,7 +700,7 @@ mixin EncryptedSend on OmemoDevices {
       final remembered = replay
           ? tokens
           : await consent.reconcileIssues(tokens);
-      var needsTrust = false;
+      var needsTrust = unavailableDecisions.isNotEmpty;
       reviewed.clear();
       identities.clear();
       for (final entry in announced.entries) {
@@ -739,6 +754,7 @@ mixin EncryptedSend on OmemoDevices {
       current = SendReview(
         choices: choices,
         identities: bindings,
+        unavailableDecisions: unavailableDecisions,
         track: track,
         members: members,
         group: group,

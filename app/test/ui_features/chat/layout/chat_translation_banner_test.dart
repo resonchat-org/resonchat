@@ -50,7 +50,7 @@ void main() {
     choices = [];
     controller = ChatTranslations(
       settings: Stream.value(prefs),
-      choice: Future.value(const ChatTranslationChoice.ask()),
+      choice: Future.value(const ChatTranslationChoice.disabled()),
       save: (choice) async => choices.add(choice),
       service: translationService,
     );
@@ -64,15 +64,25 @@ void main() {
           theme: desktop ? AppThemeTokens.light() : AppThemeTokens.dark(),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(
-            body: Column(children: [ChatTranslationBanner(chatKey: 'test')]),
+          home: Scaffold(
+            body: Column(
+              children: [
+                Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => enableChatTranslation(context, controller),
+                    child: Text(context.l10n.autoTranslateChat),
+                  ),
+                ),
+                const ChatTranslationBanner(chatKey: 'test'),
+              ],
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
     final l10n = tester.element(find.byType(ChatTranslationBanner)).l10n;
-    expect(find.text(l10n.autoTranslateChat), findsNothing);
+    expect(find.text(l10n.showOriginal), findsNothing);
     controller.observe(
       [
         ChatMessage(
@@ -90,48 +100,41 @@ void main() {
       hasTranslation: (_) => false,
     );
     await tester.pumpAndSettle();
+    expect(find.text(l10n.showOriginal), findsNothing);
+    expect(choices, isEmpty);
     return l10n;
   }
 
   for (final desktop in [false, true]) {
-    testWidgets('consent, original, hide and undo (desktop: $desktop)', (
-      tester,
-    ) async {
-      final l = await mount(tester, desktop: desktop);
-      final bar = find.text(l.autoTranslateChat);
-      expect(bar, findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.tap(bar);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('translate.example.org'), findsOneWidget);
-      expect(find.textContaining('mock-key'), findsNothing);
-      expect(find.textContaining('private-path'), findsNothing);
-      await tester.tap(find.text(l.cancel));
-      await tester.pumpAndSettle();
-      expect(choices, isEmpty);
-      await tester.tap(bar);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l.enableAutoTranslation));
-      await tester.pumpAndSettle();
-      expect(choices.single.enabledRevision, _online.revision);
-      await tester.tap(find.text(l.showOriginal));
-      await tester.pumpAndSettle();
-      expect(controller.enabled, isFalse);
-      expect(bar, findsOneWidget);
-      await tester.tap(find.byIcon(Icons.more_horiz));
-      await tester.pumpAndSettle();
-      expect(find.text(l.translationSettings), findsOneWidget);
-      await tester.tap(find.text(l.hideTranslationBar));
-      await tester.pumpAndSettle();
-      expect(choices.last.isHidden, isTrue);
-      expect(bar, findsNothing);
-      await tester.tap(find.text(l.undo));
-      await tester.pumpAndSettle();
-      expect(bar, findsOneWidget);
-      expect(choices.last.isHidden, isFalse);
-      expect(controller.enabled, isFalse);
-      expect(tester.takeException(), isNull);
-    });
+    testWidgets(
+      'manual enable, consent and show original (desktop: $desktop)',
+      (tester) async {
+        final l = await mount(tester, desktop: desktop);
+        final bar = find.text(l.autoTranslateChat);
+        expect(bar, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(bar);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('translate.example.org'), findsOneWidget);
+        expect(find.textContaining('mock-key'), findsNothing);
+        expect(find.textContaining('private-path'), findsNothing);
+        await tester.tap(find.text(l.cancel));
+        await tester.pumpAndSettle();
+        expect(choices, isEmpty);
+        await tester.tap(bar);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l.enableAutoTranslation));
+        await tester.pumpAndSettle();
+        expect(choices.single.enabledRevision, _online.revision);
+        await tester.tap(find.text(l.showOriginal));
+        await tester.pumpAndSettle();
+        expect(controller.enabled, isFalse);
+        expect(bar, findsOneWidget);
+        expect(choices.last.enabledRevision, isNull);
+        expect(find.text(l.showOriginal), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('setup is not automatic translation consent', (tester) async {

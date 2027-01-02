@@ -132,7 +132,27 @@ void main() {
         wrap(const EncBadge(label: 'PQ', icon: Icons.lock, locked: true)),
       );
       expect(find.text('PQ'), findsOneWidget);
-      expect(find.byIcon(Icons.lock), findsOneWidget);
+      expect(tester.getSize(find.byIcon(Icons.lock)), const Size.square(14));
+    });
+
+    testWidgets('compact encryption action keeps its toolbar target', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        wrap(
+          const EncBadge(
+            label: 'PQ',
+            icon: Icons.lock,
+            locked: true,
+            compact: true,
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byIcon(Icons.lock)), const Size.square(20));
+      expect(
+        tester.getSize(find.byType(IconButton)).width,
+        greaterThanOrEqualTo(40),
+      );
     });
 
     testWidgets('shows an open lock when unencrypted', (tester) async {

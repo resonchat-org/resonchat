@@ -108,6 +108,23 @@ void main() {
     },
   );
 
+  test(
+    'only verified and untrusted identities suppress automatic blind trust',
+    () async {
+      const jid = 'bob@example.org';
+      for (final status in FingerprintTrust.values) {
+        await store.setTrust(jid, 'aa', status);
+        expect(
+          await store.defaultTrustFor(jid),
+          status == FingerprintTrust.verified ||
+                  status == FingerprintTrust.untrusted
+              ? FingerprintTrust.undecided
+              : FingerprintTrust.blind,
+        );
+      }
+    },
+  );
+
   test('blind trust off → undecided for unseen', () async {
     blindTrust = false;
     expect(
@@ -124,7 +141,7 @@ void main() {
       FingerprintTrust.untrusted,
     );
     expect(await store.mayEncryptTo('alice@example.org', 'deadbeef'), isFalse);
-    // Gajim get_default_trust: once the contact has untrusted/undecided
+    // Gajim get_default_trust: once the contact has untrusted/verified
     // identities, new ones default to undecided — not blind.
     expect(
       await store.getTrust('alice@example.org', 'cafebabe'),

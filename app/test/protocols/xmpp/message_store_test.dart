@@ -7,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moxxmpp/moxxmpp.dart';
 
 import 'package:resonchat/domain/messaging/message_preview.dart';
+import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/persistence/account/account_database.dart';
+import 'package:resonchat/persistence/account/xmpp/trust_store.dart';
 import 'package:resonchat/protocols/xmpp/chat/archive_batch.dart';
 import 'package:resonchat/protocols/xmpp/chat/forwarding.dart';
 import 'package:resonchat/protocols/xmpp/encryption/message_security.dart';
@@ -351,6 +353,7 @@ void main() {
       String? originId,
       String type = 'chat',
       String body = 'opened',
+      DecryptedSender? sender,
     }) => inboundFromMessageEvent(
       MessageEvent(
         JID.fromString(from),
@@ -367,8 +370,8 @@ void main() {
             ),
           ),
           if (originId != null) StableIdData(originId, const []),
-          if (encrypted && !pq) OmemoData(const {}, const {}),
-          if (encrypted && pq) const PqDecryptedData(),
+          if (encrypted && !pq) OmemoData(const {}, const {}, sender: sender),
+          if (encrypted && pq) PqDecryptedData(sender: sender),
           if (!encrypted) ExplicitEncryptionType.omemo,
           MessageBodyData(body),
         ]),
@@ -377,6 +380,69 @@ void main() {
       ),
       roomStableIds: const {},
     )!;
+
+    for (final pq in [false, true]) {
+      test(
+        'room snapshots the actual sender key even with undecided siblings (PQ: $pq)',
+        () async {
+          const owner = 'alice@example.org';
+          final store = FingerprintTrustStore(
+            db,
+            blindTrustEnabled: () async => false,
+          );
+          for (final (device, fp) in [(1, 'aa'), (2, 'bb')]) {
+            await store.rememberDevice(
+              jid: owner,
+              deviceId: device,
+              fingerprint: fp,
+              omemo2: pq,
+            );
+          }
+          await store.setTrust(owner, 'aa', FingerprintTrust.blind);
+          final inbound = archivedCopy(
+            pq: pq,
+            type: 'groupchat',
+            sender: (jid: owner, deviceId: 1, fingerprint: 'aa'),
+          );
+          await service.storeInbound(inbound);
+          await store.setTrust(owner, 'aa', FingerprintTrust.verified);
+          final row =
+              (await db.messagesDao.watchMessages('peer@example.org').first)
+                  .single;
+          expect(
+            EncModeToken.parse(row.encMode).security.trust,
+            FingerprintTrust.blind,
+          );
+        },
+      );
+
+      test(
+        'first received key respects account policy without activating an archived device (PQ: $pq)',
+        () async {
+          final store = FingerprintTrustStore(
+            db,
+            blindTrustEnabled: () async => false,
+          );
+          final messages = XmppMessageStore(db, trust: store);
+          const owner = 'peer@example.org';
+          await messages.storeInbound(
+            archivedCopy(
+              pq: pq,
+              sender: (jid: owner, deviceId: 2, fingerprint: 'aa'),
+            ),
+          );
+          final known = (await store.identity(owner, 'aa'))!;
+          expect(known.active, isFalse);
+          expect(known.trust, 'undecided');
+          expect(known.omemo2, pq);
+        },
+      );
+    }
+
+    test('legacy track without a snapshot has no invented trust decision', () {
+      expect(EncModeToken.omemo.security.trust, isNull);
+      expect(EncModeToken.pqOmemo.security.trust, isNull);
+    });
 
     Future<Message> failedCopy({
       Track track = Track.omemo,

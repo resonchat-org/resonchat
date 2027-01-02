@@ -3,12 +3,10 @@
 //
 // LibreTranslate-compatible HTTP API (self-hosted).
 
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 
-import 'package:resonchat/net/app_network.dart';
 import 'package:resonchat/translate/translation_engine.dart';
+import 'package:resonchat/translate/translation_http.dart';
 
 class LibreTranslateEngine implements TranslationEngine {
   LibreTranslateEngine({required this.baseUrl, this.apiKey = '', this.client});
@@ -25,7 +23,14 @@ class LibreTranslateEngine implements TranslationEngine {
     if (root.isEmpty) {
       throw StateError('LibreTranslate base URL is not configured');
     }
-    return Uri.parse('$root$path');
+    final uri = Uri.tryParse('$root$path');
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        !['http', 'https'].contains(uri.scheme)) {
+      throw StateError('Invalid LibreTranslate URL');
+    }
+    return uri;
   }
 
   @override
@@ -34,7 +39,7 @@ class LibreTranslateEngine implements TranslationEngine {
     required String targetLang,
     String sourceLang = 'auto',
   }) async {
-    final body = <String, dynamic>{
+    final body = <String, Object>{
       'q': text,
       'source': sourceLang.isEmpty ? 'auto' : sourceLang,
       'target': targetLang,
@@ -44,36 +49,17 @@ class LibreTranslateEngine implements TranslationEngine {
       body['api_key'] = apiKey.trim();
     }
 
-    final httpClient = client ?? appNetwork.createHttpClient();
-    final owned = client == null;
-    try {
-      final resp = await httpClient.post(
-        _uri('/translate'),
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode(body),
-      );
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        throw StateError(
-          'LibreTranslate HTTP ${resp.statusCode}: ${resp.body}',
-        );
-      }
-      final json = jsonDecode(resp.body);
-      if (json is! Map) {
-        throw StateError('LibreTranslate: unexpected response');
-      }
-      final translated = json['translatedText']?.toString() ?? '';
-      if (translated.isEmpty) {
-        throw StateError('LibreTranslate: empty translation');
-      }
-      String? detected;
-      final det = json['detectedLanguage'];
-      if (det is Map && det['language'] != null) {
-        detected = det['language'].toString();
-      }
-      return TranslationResult(text: translated, detectedSource: detected);
-    } finally {
-      if (owned) httpClient.close();
+    final json = await postTranslation(
+      service: 'LibreTranslate',
+      endpoint: _uri('/translate'),
+      client: client,
+      body: body,
+    );
+    final translated = json['translatedText'];
+    if (translated is! String || translated.trim().isEmpty) {
+      throw StateError('LibreTranslate: empty translation');
     }
+    return TranslationResult(text: translated);
   }
 
   @override

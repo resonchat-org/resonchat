@@ -646,14 +646,16 @@ class _ChatPageState extends ConsumerState<_ChatContent>
   // touching either protocol’s read cursor. Coalesce layout and stream updates.
   void _scheduleTranslations() {
     if (_translationScheduled || _scrollIdle != null || !_active) return;
-    final state = _translations.bar.state;
-    if (state == TranslationBar.loading || state == TranslationBar.hidden) {
-      return;
-    }
+    if (!_translations.enabled) return;
     _translationScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _translationScheduled = false;
-      if (!mounted || !_active || _scrollIdle != null) return;
+      if (!mounted ||
+          !_active ||
+          !_translations.enabled ||
+          _scrollIdle != null) {
+        return;
+      }
       _translations.pause();
       final transcript = _transcript;
       if (transcript == null ||
@@ -671,7 +673,6 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       _translations.observe(
         transcript.messagesInViewport(viewport.indices),
         language: language,
-        profile: ref.read(chatLanguageProfileProvider(language)).asData?.value,
         hasTranslation: _incomingTranslations.containsKey,
       );
     });
@@ -2686,20 +2687,9 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final l10n = context.l10n;
     _syncVisibility();
     final translations = chatTranslationsProvider(widget.chatJid);
-    final hidden = ref.watch(
-      translations.select((c) => c.bar.state == TranslationBar.hidden),
+    final translation = ref.watch(
+      translations.select((c) => (busy: c.busy, enabled: c.enabled)),
     );
-    if (!hidden) {
-      final language = Localizations.localeOf(context).languageCode;
-      ref.listen(chatLanguageProfileProvider(language), (_, next) {
-        if (next.asData?.value != null) _scheduleTranslations();
-      });
-    }
-    ref.listen(translations.select((c) => c.bar.state), (_, next) {
-      if (next == TranslationBar.idle || next == TranslationBar.enabled) {
-        _scheduleTranslations();
-      }
-    });
     ref.listen(translations.select((c) => c.failure), (_, failure) {
       if (failure == null || !_active || !canReadTranscript(context)) return;
       if (failure.automatic) {
@@ -3054,8 +3044,8 @@ class _ChatPageState extends ConsumerState<_ChatContent>
                   onProfile: _openChatProfile,
                   onSearch: _openInChatSearch,
                   onPinned: _showPinned,
-                  onShowTranslationBar: hidden
-                      ? () => restoreTranslationBar(context, _translations)
+                  onEnableTranslation: !translation.busy && !translation.enabled
+                      ? () => enableChatTranslation(context, _translations)
                       : null,
                   selection: _selectionMode
                       ? (

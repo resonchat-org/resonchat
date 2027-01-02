@@ -32,7 +32,6 @@ void main() {
     final engine = DeepLEngine(apiKey: 'test-key', client: client);
     final result = await engine.translate(text: 'Hello', targetLang: 'zh');
     expect(result.text, '你好');
-    expect(result.detectedSource, 'EN');
   });
 
   test('normalizeTarget uppercases and strips region', () {

@@ -15,10 +15,7 @@ class EncModeToken {
       _failedTrack?.scheme ?? EncryptionScheme.unknown,
     ),
     Track.none => const MessageSecurity.plaintext(),
-    final track => MessageSecurity.encrypted(
-      track.scheme,
-      trust: trust ?? FingerprintTrust.undecided,
-    ),
+    final track => MessageSecurity.encrypted(track.scheme, trust: trust),
   };
 
   const EncModeToken._(this.track, [this.trust]) : _failedTrack = null;

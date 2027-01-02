@@ -114,7 +114,7 @@ void main() {
         trust: FingerprintTrust.undecided,
       );
       choices.stage(row, row.trust, FingerprintTrust.verified);
-      expect(choices.choice(row), isNull);
+      expect(choices.choice(row), FingerprintTrust.verified);
       choices.stage(row, row.trust, FingerprintTrust.blind);
       expect(choices.choice(row.copyWith()), FingerprintTrust.blind);
       expect(choices.choice(row.copyWith(displayFingerprint: 'other')), isNull);
@@ -122,8 +122,21 @@ void main() {
         choices.choice(row.copyWith(trust: FingerprintTrust.untrusted)),
         isNull,
       );
-      choices.stage(row, row.trust, row.trust);
-      expect(choices.choice(row), isNull);
+      choices.stage(
+        row.copyWith(trust: FingerprintTrust.blind),
+        row.trust,
+        FingerprintTrust.undecided,
+      );
+      expect(choices.choice(row), FingerprintTrust.blind);
+      final verified = row.copyWith(trust: FingerprintTrust.verified);
+      choices.stage(verified, verified.trust, FingerprintTrust.blind);
+      expect(choices.choice(verified), FingerprintTrust.blind);
+      choices.stage(
+        row.copyWith(trust: FingerprintTrust.blind),
+        verified.trust,
+        FingerprintTrust.verified,
+      );
+      expect(choices.choice(verified), isNull);
     },
   );
   for (final track in [Track.omemo, Track.pqOmemo]) {
@@ -211,6 +224,54 @@ void main() {
           pending.complete();
           expect(await send, [alice]);
           expect(reviewed, isFalse);
+        },
+      );
+
+      test(
+        'a failed lookup cannot bypass an active undecided device',
+        () async {
+          await device(alice, 99, FingerprintTrust.undecided);
+          lists.ids[alice]!.add(99);
+          const key = (jid: alice, device: 99);
+          expect(
+            await service.prepareEncryptedSend(
+              alice,
+              track,
+              group: false,
+              review: (request) async {
+                expect(request.unavailableDecisions[key], 'aa99');
+                await SendConsent(
+                  db,
+                  alice,
+                  track,
+                ).rememberIssues(request.tokens);
+                return false;
+              },
+            ),
+            isNull,
+          );
+          await expectLater(
+            service.prepareEncryptedSend(
+              alice,
+              track,
+              group: false,
+              review: (_) async => true,
+            ),
+            throwsA(isA<SendKeysUnavailable>()),
+          );
+          expect(
+            await service.prepareEncryptedSend(
+              alice,
+              track,
+              group: false,
+              review: (request) async {
+                expect(request.available[alice], {1});
+                await trust.setTrust(alice, 'aa99', FingerprintTrust.untrusted);
+                return true;
+              },
+            ),
+            [alice],
+          );
         },
       );
 

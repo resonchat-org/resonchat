@@ -3,6 +3,8 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +21,7 @@ import 'package:resonchat/state/xmpp/encryption.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 import 'package:resonchat/ui_core/windows/desktop_windows.dart';
+import 'package:resonchat/ui_features/security/xmpp/fingerprint_trust_tile.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_page.dart';
 import 'package:resonchat/ui_features/security/xmpp/security_viewmodel.dart';
 
@@ -122,6 +125,66 @@ Future<({AppLocalizations l, Future<bool?> result})> _openReview(
 
 void main() {
   testWidgets(
+    'trust dropdown stays at the right edge and opens without a heading',
+    (tester) async {
+      final desktop = defaultTargetPlatform == TargetPlatform.linux;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(desktop ? 950 : 340, 760);
+      addTearDown(tester.view.reset);
+      FingerprintTrust? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: desktop ? AppThemeTokens.dark() : AppThemeTokens.light(),
+          locale: Locale(desktop ? 'zh' : 'en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+                child: FingerprintTrustTile(
+                  onCopy: () {},
+                  row: const PeerFingerprintRow(
+                    peerJid: 'alice@example.org',
+                    deviceId: 123,
+                    fingerprint: 'aa',
+                    omemo2: true,
+                    trust: FingerprintTrust.verified,
+                  ),
+                  onTrustChanged: (trust) => selected = trust,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final trigger = find.byType(FingerprintTrustMenu);
+      final l = tester.element(trigger).l10n;
+      final rect = tester.getRect(trigger);
+      expect(rect.right, tester.getRect(find.byType(FingerprintHeader)).right);
+      expect(
+        tester.getCenter(find.text(l.fingerprintTrustVerified)).dx,
+        lessThan(tester.getCenter(find.byIcon(Icons.arrow_drop_down)).dx),
+      );
+      await tester.tap(find.byIcon(Icons.arrow_drop_down));
+      await tester.pumpAndSettle();
+      expect(find.text(l.setFingerprintTrust), findsNothing);
+      final option = find.byType(PopupMenuItem<FingerprintTrust>).first;
+      expect(tester.getRect(option).top, closeTo(rect.bottom, 10));
+      expect(tester.getRect(option).right, closeTo(rect.right, 1));
+      await tester.tap(find.text(l.fingerprintTrustBlind));
+      await tester.pumpAndSettle();
+      expect(selected, FingerprintTrust.blind);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
     'device security issues stay with the affected fingerprint and cannot authorize sending',
     (tester) async {
       const peer = 'bob@example.org';
@@ -145,7 +208,7 @@ void main() {
         find.text(l.trustDeviceFingerprint(2, l.pqOmemoName)),
         findsOneWidget,
       );
-      expect(find.byType(Switch), findsNothing);
+      expect(find.byType(FingerprintTrustMenu), findsNothing);
       expect(find.text(l.keyRemember), findsNothing);
       expect(find.byTooltip(l.keyRetry), findsNothing);
       expect(
@@ -168,6 +231,37 @@ void main() {
   );
 
   testWidgets(
+    'a saved undecided device needs a choice even when its bundle fails',
+    (tester) async {
+      const peer = 'bob@example.org';
+      const target = (jid: peer, device: 3);
+      final request = SendReview(
+        track: Track.pqOmemo,
+        members: const [peer],
+        group: false,
+        available: const {
+          peer: {2},
+        },
+        issues: const {target: KeyIssue.temporary},
+        unavailableDecisions: {target: _Devices.fingerprint(2)},
+      );
+      final (:l, :result) = await _openReview(tester, request);
+      await tester.pumpAndSettle();
+      final confirm = find.widgetWithText(FilledButton, l.keyContinue);
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.tap(find.text(l.fingerprintTrustUndecided));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.fingerprintTrustUntrusted).last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+      expect(find.text(l.keyTemporary), findsOneWidget);
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+    },
+  );
+
+  testWidgets(
     'group review associates unavailable devices with their owner and keeps trust controls on healthy devices',
     (tester) async {
       const peer = 'bob@example.org';
@@ -183,13 +277,15 @@ void main() {
       final (:l, :result) = await _openReview(tester, request);
       await tester.pumpAndSettle();
       expect(find.text(l.keySecurity), findsOneWidget);
-      expect(find.byType(Switch), findsOneWidget);
+      expect(find.byType(FingerprintTrustMenu), findsOneWidget);
       expect(find.byTooltip(l.distrustOmemoKey), findsNothing);
       expect(find.byTooltip(l.removeDevice), findsNothing);
       expect(find.text(l.keyRemember), findsNothing);
       final confirm = find.widgetWithText(FilledButton, l.keyContinue);
       expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byTooltip(l.setFingerprintTrust));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.fingerprintTrustUntrusted).last);
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
       await tester.tap(find.text(peer));
@@ -410,12 +506,12 @@ void main() {
       );
       expect(find.text('bob@example.org'), findsWidgets);
 
-      expect(find.byTooltip(l.fingerprintTrustBlindSummary), findsWidgets);
+      expect(find.text(l.fingerprintTrustBlind), findsWidgets);
       final done = find.widgetWithText(FilledButton, l.keyContinue);
       expect(tester.widget<FilledButton>(done).onPressed, isNull);
       final reject = find.descendant(
         of: find.byType(Scrollable),
-        matching: find.byTooltip('Distrust device'),
+        matching: find.text(l.fingerprintTrustUndecided),
       );
       await tester.scrollUntilVisible(
         reject,
@@ -425,6 +521,8 @@ void main() {
       expect(find.text(l.fingerprintTrustUndecided), findsWidgets);
       await tester.pumpAndSettle();
       await tester.tap(reject);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l.fingerprintTrustVerified).last);
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(done).onPressed, isNotNull);
     },
@@ -460,7 +558,7 @@ void main() {
       final position = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
-      final switches = find.byType(Switch, skipOffstage: false);
+      final menus = find.byType(FingerprintTrustMenu, skipOffstage: false);
       final l = tester.element(find.byType(SecurityPage)).l10n;
       expect(
         find.descendant(
@@ -477,10 +575,19 @@ void main() {
         skipOffstage: false,
       );
       expect(last, findsNothing);
-      expect(switches.evaluate().length, lessThan(30));
+      expect(menus.evaluate().length, lessThan(30));
       final wide = position.maxScrollExtent;
-      await tester.tap(find.byType(Switch).hitTestable().first);
-      await tester.pumpAndSettle();
+      for (final choice in [
+        l.fingerprintTrustVerified,
+        l.fingerprintTrustBlind,
+      ]) {
+        await tester.tap(
+          find.byTooltip(l.setFingerprintTrust).hitTestable().first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(choice).last);
+        await tester.pumpAndSettle();
+      }
       expect(position.maxScrollExtent, closeTo(wide, .01));
       tester.view.physicalSize = const Size(340, 580);
       await tester.pumpAndSettle();
@@ -491,12 +598,21 @@ void main() {
         await tester.pumpAndSettle();
         expect(position.maxScrollExtent, closeTo(narrow, .01));
         expect(last, fraction == 1.0 ? findsOneWidget : findsNothing);
-        expect(switches.evaluate().length, lessThan(30));
+        expect(menus.evaluate().length, lessThan(30));
       }
+      final firstMenu = find
+          .descendant(
+            of: find.byType(Scrollable).first,
+            matching: find.byType(FingerprintTrustMenu),
+          )
+          .first;
+      await tester.ensureVisible(firstMenu);
+      await tester.pumpAndSettle();
       expect(
-        tester.widget<Switch>(find.byType(Switch).hitTestable().first).value,
-        isTrue,
+        tester.widget<FingerprintTrustMenu>(firstMenu).row.trust,
+        FingerprintTrust.blind,
       );
+      expect(find.byTooltip(l.setFingerprintTrust).hitTestable(), findsWidgets);
     },
   );
 

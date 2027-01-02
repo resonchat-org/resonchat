@@ -103,7 +103,7 @@ dimensions for the lifetime of the download. The encrypted account database
 stores disposable image previews and video covers in `media_thumbnails`, keyed
 by the immutable file handle. Removing the last reference drops its preview.
 The SDK can clear its own caches without affecting downloaded files.
-**Settings → Storage and media → Manage storage** counts each private copy once.
+**Settings → Data management → Manage storage** counts each private copy once.
 A chat can release a file only when all references belong to that chat.
 Clearing downloads preserves messages, pending and failed sends, and exported
 copies. Cache cleanup uses the same eviction rules as the cache limit.

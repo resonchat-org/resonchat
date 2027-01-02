@@ -143,9 +143,9 @@ class MessageDetails extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    m.security.icon,
-                    size: 16,
+                  MessageSecurityIcon(
+                    m.security,
+                    size: 13,
                     color: m.security.decryptionFailed
                         ? colors.error
                         : colors.onSurfaceVariant,

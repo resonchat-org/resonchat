@@ -143,7 +143,12 @@ class FingerprintTrustStore {
     final bare = jid.toLowerCase();
     final cautious =
         await (_db.select(_db.omemoIdentities)..where(
-              (t) => t.bareJid.equals(bare) & t.trust.equals('blind').not(),
+              (t) =>
+                  t.bareJid.equals(bare) &
+                  t.trust.isIn([
+                    FingerprintTrust.verified.wire,
+                    FingerprintTrust.untrusted.wire,
+                  ]),
             ))
             .get();
     return cautious.isNotEmpty;
@@ -218,19 +223,41 @@ class FingerprintTrustStore {
     return row.active && !await requiresVerification(jid, fingerprint);
   }
 
-  /// Lowest trust among active identities on [omemo2] for [jid], for message
-  /// labels. Null when none are active.
-  Future<FingerprintTrust?> aggregateActiveTrust(
-    String jid, {
+  /// Snapshot the exact session identity. Receiving history must never
+  /// reactivate an old key or replace a current device-list binding.
+  Future<FingerprintTrust?> receivedTrust(
+    String jid,
+    int deviceId,
+    String fingerprint, {
     required bool omemo2,
   }) async {
-    final rows = await identitiesFor(jid, omemo2: omemo2);
-    final active = [
-      for (final r in rows)
-        if (r.active && r.deviceId != 0) OmemoTrust.parse(r.trust),
-    ];
-    if (active.isEmpty) return null;
-    return OmemoTrust.minOf(active);
+    final fp = normalize(fingerprint);
+    if (fp.isEmpty || jid.isEmpty || deviceId <= 0) return null;
+    final known = await identity(jid, fp);
+    if (known != null) return OmemoTrust.parse(known.trust);
+    return _db.transaction(() async {
+      final existing = await identity(jid, fp);
+      if (existing != null) return OmemoTrust.parse(existing.trust);
+      final bound = await fingerprintOfDevice(jid, deviceId, omemo2: omemo2);
+      final trust = bound == null
+          ? await defaultTrustFor(jid)
+          : FingerprintTrust.undecided;
+      // Device list reconciliation owns activation and key-change review.
+      await _db
+          .into(_db.omemoIdentities)
+          .insert(
+            OmemoIdentitiesCompanion.insert(
+              bareJid: jid.toLowerCase(),
+              fingerprint: fp,
+              deviceId: bound == null ? deviceId : 0,
+              omemo2: omemo2,
+              trust: trust.wire,
+              active: false,
+              lastActivation: const Value(0),
+            ),
+          );
+      return trust;
+    });
   }
 
   // An announcement contains device ids only. Keep historical trust bound to

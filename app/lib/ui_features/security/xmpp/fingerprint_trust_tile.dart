@@ -11,7 +11,6 @@ import 'package:resonchat/domain/messaging/security.dart';
 import 'package:resonchat/l10n/l10n.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint.dart';
 import 'package:resonchat/protocols/xmpp/encryption/fingerprint_rows.dart';
-import 'package:resonchat/ui_core/overlays/adaptive_picker.dart';
 import 'package:resonchat/ui_core/theme/theme.dart';
 import 'package:resonchat/ui_core/widgets/expressive.dart';
 
@@ -39,13 +38,7 @@ class FingerprintTrustTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final tg = context.appColors;
     final l10n = context.l10n;
-    final stackLabel = row.omemo2 ? l10n.pqOmemoName : l10n.legacyOmemoName;
-    final title = l10n.trustDeviceFingerprint(row.deviceId, stackLabel);
     final muted = !row.active;
-    final trustChip = Chip(
-      label: Text(trustLabel(l10n, row.trust)),
-      visualDensity: VisualDensity.compact,
-    );
     return Card(
       margin: margin,
       elevation: 0,
@@ -56,56 +49,17 @@ class FingerprintTrustTile extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Wrap(
-                spacing: 6,
-                runSpacing: 3,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: muted ? tg.textSecondary : tg.textPrimary,
-                    ),
-                  ),
-                  if (muted) StatusLabel(l10n.omemoFingerprintInactive),
-                ],
-              ),
-              subtitle: Text(
-                [
-                  if (showPeerJid) row.peerJid,
-                  if (!row.active) l10n.fingerprintInactiveSummary,
-                  trustSummary(l10n, row.trust),
-                ].join('\n'),
-                style: context.appText.caption,
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (enabled)
-                    OptionButton<FingerprintTrust>(
-                      title: l10n.setFingerprintTrust,
-                      onSelected: onTrustChanged,
-                      options: const [
-                        FingerprintTrust.verified,
-                        FingerprintTrust.blind,
-                        FingerprintTrust.untrusted,
-                      ].where((t) => t != row.trust),
-                      label: (t) => trustLabel(l10n, t),
-                      child: trustChip,
-                    )
-                  else
-                    trustChip,
-                  if (onRemove != null && !row.active)
-                    IconButton(
-                      tooltip: l10n.removeDevice,
-                      onPressed: onRemove,
-                      iconSize: 20,
-                      icon: const Icon(Icons.delete_outline),
-                    ),
-                ],
-              ),
+            FingerprintHeader(
+              row: row,
+              onSelected: enabled ? onTrustChanged : null,
+            ),
+            Text(
+              [
+                if (showPeerJid) row.peerJid,
+                if (!row.active) l10n.fingerprintInactiveSummary,
+                trustSummary(l10n, row.trust),
+              ].join('\n'),
+              style: context.appText.caption,
             ),
             SelectableText(
               formatFingerprint(row.shownFingerprint),
@@ -117,10 +71,23 @@ class FingerprintTrustTile extends StatelessWidget {
             ),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: onCopy,
-                icon: const Icon(Icons.copy, size: 16),
-                label: Text(l10n.copyFingerprint),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: onCopy,
+                    icon: const Icon(Icons.copy, size: 16),
+                    label: Text(l10n.copyFingerprint),
+                  ),
+                  if (onRemove != null && !row.active)
+                    IconButton(
+                      tooltip: l10n.removeDevice,
+                      onPressed: onRemove,
+                      iconSize: 20,
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                ],
               ),
             ),
           ],
@@ -144,4 +111,95 @@ class FingerprintTrustTile extends StatelessWidget {
         FingerprintTrust.undecided => l10n.fingerprintTrustUndecidedSummary,
         FingerprintTrust.untrusted => l10n.fingerprintTrustUntrustedSummary,
       };
+}
+
+class FingerprintHeader extends StatelessWidget {
+  const FingerprintHeader({
+    super.key,
+    required this.row,
+    required this.onSelected,
+  });
+  final PeerFingerprintRow row;
+  final ValueChanged<FingerprintTrust>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l.trustDeviceFingerprint(
+                  row.deviceId,
+                  row.omemo2 ? l.pqOmemoName : l.legacyOmemoName,
+                ),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: row.active
+                      ? theme.colorScheme.onSurface
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (!row.active) StatusLabel(l.omemoFingerprintInactive),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: FingerprintTrustMenu(row: row, onSelected: onSelected),
+        ),
+      ],
+    );
+  }
+}
+
+/// Only the status and arrow anchor the menu, independent of fingerprint length.
+class FingerprintTrustMenu extends StatelessWidget {
+  const FingerprintTrustMenu({
+    super.key,
+    required this.row,
+    required this.onSelected,
+  });
+  final PeerFingerprintRow row;
+  final ValueChanged<FingerprintTrust>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    final label = Text(
+      FingerprintTrustTile.trustLabel(l, row.trust),
+      textAlign: TextAlign.end,
+      style: theme.textTheme.labelLarge,
+    );
+    if (row.requiresVerification) return label;
+    return PopupMenuButton<FingerprintTrust>(
+      key: ValueKey(row.identity),
+      position: PopupMenuPosition.under,
+      tooltip: l.setFingerprintTrust,
+      enabled: onSelected != null,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final choice in row.trustChoices)
+          PopupMenuItem(
+            value: choice,
+            child: Text(FingerprintTrustTile.trustLabel(l, choice)),
+          ),
+      ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 42),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: label),
+            const Icon(Icons.arrow_drop_down, size: 22),
+          ],
+        ),
+      ),
+    );
+  }
 }

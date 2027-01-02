@@ -1217,6 +1217,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.storageAndMedia));
       await tester.pumpAndSettle();
+      expect(find.text(l.storageSpaceSummary), findsNothing);
       await tester.ensureVisible(find.text(l.cacheLimit));
       await tester.pumpAndSettle();
       await tester.tap(find.text(l.cacheLimit));
@@ -1230,8 +1231,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('512 MB'), findsOneWidget);
       expect(await prefs.preferencesDao.cacheLimitMb(), 512);
-      await tester.tap(find.text(l.settingsMigration));
+      await tester.tap(find.text(l.settingsDataManagement));
       await tester.pumpAndSettle();
+      expect(find.text(l.storageSpaceSummary), findsOneWidget);
+      expect(find.text(l.migrationExport), findsOneWidget);
+      expect(find.text(l.migrationImport), findsOneWidget);
+      expect(find.text(l.cacheLimit), findsNothing);
       final migration = tester.state(find.byType(MigrationSection));
       await tester.tap(find.text(l.settingsNetwork));
       await tester.pumpAndSettle();

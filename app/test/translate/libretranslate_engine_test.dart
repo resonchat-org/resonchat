@@ -8,48 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:resonchat/translate/libretranslate_engine.dart';
-import 'package:resonchat/translate/translatable_text.dart';
 
 void main() {
-  test('isTranslatableText skips empty and emoji-only', () {
-    expect(isTranslatableText(''), isFalse);
-    expect(isTranslatableText('   '), isFalse);
-    expect(isTranslatableText('😀👍'), isFalse);
-    expect(isTranslatableText('Hello'), isTrue);
-    expect(isTranslatableText('你好'), isTrue);
-    expect(isTranslatableText('ok 😀'), isTrue);
-  });
-
-  test('canOfferTranslate skips media and undecrypted', () {
-    expect(
-      canOfferTranslate(
-        body: 'Hello',
-        decrypted: true,
-        retracted: false,
-        hasMedia: false,
-      ),
-      isTrue,
-    );
-    expect(
-      canOfferTranslate(
-        body: 'Hello',
-        decrypted: true,
-        retracted: false,
-        hasMedia: true,
-      ),
-      isFalse,
-    );
-    expect(
-      canOfferTranslate(
-        body: 'Hello',
-        decrypted: false,
-        retracted: false,
-        hasMedia: false,
-      ),
-      isFalse,
-    );
-  });
-
   test('LibreTranslateEngine posts JSON and reads translatedText', () async {
     final client = MockClient((request) async {
       expect(request.url.toString(), 'http://127.0.0.1:5000/translate');
