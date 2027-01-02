@@ -12,6 +12,8 @@ pluginManagement {
             flutterSdkPath
         }
 
+    // The Flutter settings plugin otherwise reloads the file as ISO-8859-1.
+    settings.extra["flutterSdkPath"] = flutterSdkPath
     includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
 
     repositories {

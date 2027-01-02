@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -62,6 +63,9 @@ void main() {
   LicenseRegistry.addLicense(() async* {
     yield const LicenseEntryWithLineBreaks(['Unicode Emoji'], unicodeLicense);
     yield const LicenseEntryWithLineBreaks(['Kaomojikan'], kaomojiLicense);
+    yield LicenseEntryWithLineBreaks(const [
+      'ResonChat native libraries',
+    ], await rootBundle.loadString('assets/licenses/native.txt'));
   });
   WidgetsFlutterBinding.ensureInitialized();
   installVault();

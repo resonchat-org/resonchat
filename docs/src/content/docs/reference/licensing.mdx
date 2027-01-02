@@ -30,6 +30,7 @@ identify the actual sources.
 | [omemo_dart](https://github.com/PapaTutuWawa/omemo_dart) and `libsignal_protocol_dart` | MIT and GPL-3.0 respectively |
 | `omemo_pq` | AGPL-3.0-only, `vendor/pq-omemo-2/LICENSE` |
 | [matrix-dart-sdk](https://github.com/famedly/matrix-dart-sdk) | AGPL-3.0-or-later |
+| [vodozemac](https://github.com/matrix-org/vodozemac) | Apache-2.0 for the Rust library; see the [Dart and Flutter bindings](https://github.com/famedly/dart-vodozemac) for their AGPL notices. |
 | FluffyChat MatrixRTC adaptations | AGPL-3.0-or-later, attribution in `app/lib/protocols/matrix/rtc/` |
 | `flutter_webrtc`, `webrtc_interface` | MIT plus native WebRTC notices |
 | `livekit_client` | Apache-2.0, including the web encryption worker |
@@ -38,11 +39,15 @@ identify the actual sources.
 | Dart `cryptography` | Apache-2.0 |
 | Drift, Riverpod and Flutter Riverpod | MIT |
 | [SQLite3MultipleCiphers](https://github.com/utelle/SQLite3MultipleCiphers) | Web database engine bundled in the [sqlite3.dart release](https://github.com/simolus3/sqlite3.dart/releases). Check the engine and bundled cipher notices. |
-| SQLCipher | BSD-style license and bundled OpenSSL notices |
+| SQLCipher | BSD-style community license and bundled OpenSSL notices |
+| LiveKit FFI and Noise | Apache-2.0; Noise uses KISS FFT (BSD-3-Clause). |
 | `flutter_secure_storage` | BSD-3-Clause |
 | [materialyoucolor](https://github.com/T-Dynamos/materialyoucolor-python) | MIT, used for brand assets |
 
 ## Release checklist
+
+**Settings → About → View licenses** includes the [native notices](https://github.com/resonchat-org/resonchat/blob/main/app/assets/licenses/native.txt).
+Review these whenever updating the native dependencies.
 
 1. Record the build commit, submodule SHAs and lockfiles. Preserve authors,
    copyright headers, upstream notices and modification notices.

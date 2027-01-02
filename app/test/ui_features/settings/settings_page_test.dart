@@ -511,6 +511,11 @@ void main() {
       expect(find.text(l.settingsAppearanceSummary), findsOneWidget);
       expect(find.byType(SwitchListTile), findsNothing);
       expect(find.text(l.themeColor), findsNothing);
+      final viewLicenses = MaterialLocalizations.of(tester.element(search))
+          .viewLicensesButtonLabel;
+      await tester.enterText(search, viewLicenses);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, viewLicenses), findsOneWidget);
       for (final query in [
         l.deliveryReceipts,
         l.defaultEncryption,
@@ -1054,6 +1059,15 @@ void main() {
       expect(find.text(l.devLogMode), findsNothing);
       expect(find.text(l.aboutBody), findsOneWidget);
       expect(tester.getSize(find.text(l.aboutBody)).width, greaterThan(320));
+      final licenses = MaterialLocalizations.of(
+        tester.element(find.text(l.aboutBody)),
+      );
+      await tester.tap(find.text(licenses.viewLicensesButtonLabel));
+      await tester.pumpAndSettle();
+      expect(find.byType(LicensePage), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text(l.aboutBody), findsOneWidget);
       tester.view.physicalSize = const Size(840, 500);
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsNothing);

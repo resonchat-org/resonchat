@@ -28,8 +28,9 @@ LOCALES = [
 FILES = {
     "emoji-test.txt": ("https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt",
                        "1d8a944f88d7952f7ef7c5167fef3c67995bcae24543949710231b03a201acda"),
-    "unicode.LICENSE": ("https://www.unicode.org/license.txt",
-                        "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"),
+    # https://www.unicode.org/license.txt changes annually, even for old tags.
+    "unicode.LICENSE": ((APP / "tool/licenses/unicode.txt").as_uri(),
+                        "03a3b92269da0ea598414e4bd3a1684731ab824ee00c25069f1229c8df07210d"),
     "kaomoji.json": (KAOMOJI + "kaomoji.json",
                      "22721e1b31d60fee5a9bd9f26c8639ab4efee2e6c01cec3f674f0e0d1d3aea2b"),
     "kaomoji.LICENSE": (KAOMOJI + "LICENSE",

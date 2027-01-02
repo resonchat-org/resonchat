@@ -266,6 +266,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    final viewLicenses = MaterialLocalizations.of(context)
+        .viewLicensesButtonLabel;
     final hasXmpp = ref.watch(hasXmppProvider);
     final showThreads = hasXmpp && ref.watch(showThreadFeatureProvider);
     final showSwipe = !AppLayout.isDesktop;
@@ -460,13 +462,26 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           title: l.about,
           icon: Icons.info_outline,
           summary: l.appName,
-          keywords: [l.appName],
-          content: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text(
-              l.aboutBody,
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
+          keywords: [l.appName, viewLicenses],
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  l.aboutBody,
+                  style: Theme.of(context).textTheme.bodyLarge,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: Text(viewLicenses),
+                onTap: () => showLicensePage(
+                  context: context,
+                  applicationName: l.appName,
+                ),
+              ),
+            ],
           ),
         ),
       ],
