@@ -667,9 +667,11 @@ class _ChatPageState extends ConsumerState<_ChatContent>
       }
       final viewport = _transcriptViewport(transcript);
       if (viewport == null) return;
+      final language = Localizations.localeOf(context).languageCode;
       _translations.observe(
         transcript.messagesInViewport(viewport.indices),
-        language: Localizations.localeOf(context).languageCode,
+        language: language,
+        profile: ref.read(chatLanguageProfileProvider(language)).asData?.value,
         hasTranslation: _incomingTranslations.containsKey,
       );
     });
@@ -2687,6 +2689,12 @@ class _ChatPageState extends ConsumerState<_ChatContent>
     final hidden = ref.watch(
       translations.select((c) => c.bar.state == TranslationBar.hidden),
     );
+    if (!hidden) {
+      final language = Localizations.localeOf(context).languageCode;
+      ref.listen(chatLanguageProfileProvider(language), (_, next) {
+        if (next.asData?.value != null) _scheduleTranslations();
+      });
+    }
     ref.listen(translations.select((c) => c.bar.state), (_, next) {
       if (next == TranslationBar.idle || next == TranslationBar.enabled) {
         _scheduleTranslations();

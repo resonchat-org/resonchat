@@ -16,6 +16,22 @@ void main() {
       }
     });
 
+    test('uses the UI writing system, including multi-script languages', () {
+      for (final (ui, local, foreign) in [
+        ('fr-FR', 'Ça va ?', 'Привет'),
+        ('de', 'Guten Tag', '你好'),
+        ('ru_RU', 'Привет', 'Hello'),
+        ('ar', 'مرحبا', 'こんにちは'),
+        ('hi', 'नमस्ते', 'Hello'),
+        ('ja', 'かなカナ', 'Привет'),
+        ('ja', '東京', 'Hello'),
+        ('ko', '안녕하세요', 'Bonjour'),
+      ]) {
+        expect(isForeignText(local, ui), isFalse, reason: ui);
+        expect(isForeignText(foreign, ui), isTrue, reason: ui);
+      }
+    });
+
     test('a single local letter vetoes even a long foreign passage', () {
       for (final body in ['中文', 'hello中', 'わかりますか私', 'Hi 𠮷']) {
         expect(isForeignText(body, 'zh'), isFalse, reason: body);
@@ -23,7 +39,10 @@ void main() {
       for (final body in ['Hello', 'français', '東京 A', 'Привет é', '你好 Ｚ']) {
         expect(isForeignText(body, 'en'), isFalse, reason: body);
       }
-      for (final ui in ['', 'auto', 'ja', 'fr-FR']) {
+    });
+
+    test('does not guess when the UI language is unknown', () {
+      for (final ui in ['', 'auto', 'und', 'xx']) {
         expect(isForeignText('Привет', ui), isFalse, reason: ui);
       }
     });
@@ -33,6 +52,11 @@ void main() {
         '',
         ' \n ',
         '😀👍!?',
+        '7',
+        '123456',
+        '−12,345.67%',
+        '٠١٢٣٤٥',
+        '1️⃣ 2️⃣',
         '１２٣Ⅳ',
         'e\u0301!',
         '𠮷',

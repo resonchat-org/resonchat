@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:resonchat/domain/messaging/security.dart';
@@ -64,6 +65,8 @@ const _prefs = TranslationPrefs(
 const _enabled = ChatTranslationChoice.enabled('one');
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late _Service service;
   late StreamController<TranslationPrefs> settings;
   late ChatTranslations controller;
@@ -108,6 +111,96 @@ void main() {
     see(rows, language: 'en');
     expect(controller.bar.state, TranslationBar.idle);
     expect(service.calls, isEmpty);
+  });
+
+  test('chats share and release the current UI profile', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final provider = chatLanguageProfileProvider('en');
+    final first = container.listen(provider, (_, _) {});
+    final second = container.listen(provider, (_, _) {});
+    final english = await container.read(provider.future);
+    expect(english, isNotNull);
+    first.close();
+    await container.pump();
+    expect(second.read().asData?.value, same(english));
+    second.close();
+    await container.pump();
+    expect(await container.read(provider.future), isNot(same(english)));
+    expect(
+      await container.read(chatLanguageProfileProvider('zh').future),
+      isNull,
+    );
+  });
+
+  test('profile arrival rechecks the visible text before sending', () async {
+    await start(choice: const ChatTranslationChoice.ask());
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final provider = chatLanguageProfileProvider('en');
+    container.listen(provider, (_, _) {});
+    const foreign = 'Gracias por tu ayuda, hasta mañana.';
+    final rows = [
+      _row('numeric', body: '12.5'),
+      _row('local', body: 'Where are you going this afternoon?'),
+      _row('reply', body: '> Good morning\n\n$foreign'),
+    ];
+    see(rows, language: 'en');
+    expect(controller.bar.state, TranslationBar.idle);
+    final profile = await container.read(provider.future);
+    expect(profile, isNotNull);
+    void observe() => controller.observe(
+      rows,
+      language: 'en',
+      profile: profile,
+      hasTranslation: (_) => false,
+    );
+    observe();
+    expect(controller.bar.state, TranslationBar.offer);
+    expect(service.calls, isEmpty);
+    await controller.choose(_enabled);
+    observe();
+    expect(service.calls.single.$1, foreign);
+    expect(service.calls.single.$2, 'en');
+  });
+
+  test('numbers neither trigger nor retain an offer', () async {
+    await start(choice: const ChatTranslationChoice.ask());
+    final number = _row('a', body: '123');
+    see([number]);
+    expect(controller.bar.state, TranslationBar.idle);
+    see([_row('a')]);
+    expect(controller.bar.state, TranslationBar.offer);
+    see([number]);
+    expect(controller.bar.state, TranslationBar.idle);
+    expect(service.calls, isEmpty);
+  });
+
+  test('automatic translation queues only foreign prose', () async {
+    await start();
+    see([
+      _row('digit', body: '7'),
+      _row('number', body: '１２３.４５'),
+      _row('quote', body: '> Hello\n\n42'),
+      _row('local', body: 'Привет'),
+      _row('foreign', body: 'Hello'),
+    ], language: 'ru');
+    expect(service.calls.single.$1, 'Hello');
+    expect(service.calls.single.$2, 'ru');
+  });
+
+  test('show original offers cached text only while eligible', () async {
+    await start();
+    final row = _row('a');
+    see([row]);
+    service.finish(0);
+    await flush();
+    await controller.choose(const ChatTranslationChoice.ask());
+    see([row]);
+    expect(controller.bar.state, TranslationBar.offer);
+    see([_row('a', retracted: true)]);
+    expect(controller.bar.state, TranslationBar.idle);
+    expect(service.calls, hasLength(1));
   });
 
   test('one eligible incoming message offers without translating; only send the reply', () async {

@@ -94,4 +94,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/
+    - assets/language_profiles/
     - assets/licenses/native.txt

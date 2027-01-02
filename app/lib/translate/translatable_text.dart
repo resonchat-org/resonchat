@@ -4,10 +4,51 @@
 // Whether a chat message body is worth offering "Translate" for.
 
 import 'package:resonchat/translate/chat_auto_translate.dart';
+import 'package:resonchat/translate/language_profile.dart';
 
-final _hanLetter = RegExp(r'(?=\p{L})\p{Script=Han}', unicode: true);
-final _latinLetter = RegExp(r'(?=\p{L})\p{Script=Latin}', unicode: true);
 final _twoLetters = RegExp(r'\p{L}\P{L}*\p{L}', unicode: true);
+
+// Languages without statistical data and secondary scripts of multilingual
+// writing systems still take part in the conservative script check.
+const _extraLanguagesByScript = {
+  'Latin': 'gl no sr uz',
+  'Cyrillic': 'ky uz',
+  'Han': 'ja ko yue zh',
+  'Bopomofo': 'zh',
+  'Hiragana': 'ja',
+  'Katakana': 'ja',
+  'Hangul': 'ko',
+  'Arabic': 'ps',
+  'Hebrew': 'he yi',
+  'Greek': 'el',
+  'Devanagari': 'ne',
+  'Bengali': 'as bn',
+  'Gujarati': 'gu',
+  'Gurmukhi': 'pa',
+  'Kannada': 'kn',
+  'Malayalam': 'ml',
+  'Tamil': 'ta',
+  'Telugu': 'te',
+  'Thai': 'th',
+  'Georgian': 'ka',
+  'Armenian': 'hy',
+};
+
+final _localLetters = _indexLocalLetters();
+
+Map<String, List<RegExp>> _indexLocalLetters() {
+  final result = <String, List<RegExp>>{};
+  for (final entry in [
+    ...profileGroups.entries,
+    ..._extraLanguagesByScript.entries,
+  ]) {
+    final letter = RegExp('(?=\\p{L})\\p{Script=${entry.key}}', unicode: true);
+    for (final language in entry.value.split(' ')) {
+      (result[language] ??= []).add(letter);
+    }
+  }
+  return result;
+}
 
 final _noiseMarker = RegExp(r'[.`~:@＠]');
 const _localPart = r'[\p{L}\p{M}\p{N}._%+-]';
@@ -30,20 +71,25 @@ final _nonProse = RegExp(
 
 /// Whether an unquoted [body] is a candidate for automatic translation.
 ///
-/// This is a script heuristic, not language detection. Any letter in the
-/// UI script vetoes the whole message, including mixed-script prose.
-bool isForeignText(String body, String uiLanguageCode) {
+/// Different scripts need no model. Within a local script, only a confident
+/// match against the current UI profile can override the default veto.
+bool isForeignText(
+  String body,
+  String uiLanguageCode, {
+  LanguageProfile? profile,
+}) {
   if (body.length < 2) return false;
-  final localLetter = switch (languageTag(uiLanguageCode)) {
-    'zh' => _hanLetter,
-    'en' => _latinLetter,
-    _ => null,
-  };
-  if (localLetter == null) return false;
   final prose = _noiseMarker.hasMatch(body)
       ? body.replaceAll(_nonProse, ' ')
       : body;
-  return !localLetter.hasMatch(prose) && _twoLetters.hasMatch(prose);
+  if (!_twoLetters.hasMatch(prose)) return false;
+  final language = languageTag(uiLanguageCode);
+  final local = _localLetters[language];
+  if (local == null) return false;
+  if (!local.any((letter) => letter.hasMatch(prose))) return true;
+  return profile != null &&
+      profile.language == language &&
+      profile.looksForeign(prose);
 }
 
 /// True when [body] has letters or digits (not empty / whitespace / emoji-only).
