@@ -292,6 +292,7 @@ class XmppService
 
   /// Account pulls may not concurrently update the same resume cursor.
   bool _mamCatchingUp = false;
+  final _archiveRecovery = ArchiveRecovery();
 
   /// Full JID (`room/nick`) whose XEP-0153 photo hash just changed.
   ///
@@ -999,7 +1000,7 @@ class XmppService
     List<ConferenceBookmark> bookmarks = const [],
   }) async {
     final epoch = ++_connectionEpoch;
-    await _disconnect(epoch);
+    await _disconnect(epoch, reconnecting: true);
     if (epoch != _connectionEpoch) return false;
     final ready = Completer<void>();
     _streamReady = ready;
@@ -1014,11 +1015,8 @@ class XmppService
     final resource = db == null
         ? null
         : _identity.resource(await ClientIdentity.suffix(db));
-    // moxxmpp keeps Stream Management's unacked queue in memory only. A
-    // reconnect replaces both the connection and this manager, and the old
-    // connection's disconnect resets its SM state. Pending sends are released
-    // by _disconnect above instead of being replayed again by the app; the
-    // new stream must not inherit a second replay owner.
+    // Restore the stream id and counters only. The old in-memory replay
+    // queue and its pending callers were released by _disconnect.
     final sm = db == null
         ? null
         : DriftStreamManagementManager(db, requestedResource: resource);
@@ -1033,7 +1031,7 @@ class XmppService
     await _registerNegotiators(connection, resource, sm);
     await _registerFeatures(connection);
     if (epoch != _connectionEpoch) {
-      await _closeConnection(connection);
+      await _closeConnection(connection, reconnecting: true);
       _clearStreamReady(ready);
       return false;
     }
@@ -1266,7 +1264,7 @@ class XmppService
       }
       if (identical(_pendingConnection, connection)) {
         _pendingConnection = null;
-        await _closeConnection(connection);
+        await _closeConnection(connection, reconnecting: true);
       }
       _clearStreamReady(ready);
       if (epoch == _connectionEpoch) _setState(ConnectionStatus.disconnected);
@@ -1318,6 +1316,7 @@ class XmppService
         if (epoch == _connectionEpoch) {
           final ready = _streamReady;
           if (ready != null && !ready.isCompleted) ready.complete();
+          _archiveRecovery.streamReady(archive);
         }
       }
     }());
@@ -1423,6 +1422,7 @@ class XmppService
       manager,
       connection.connectionSettings.jid,
       accountAvailable: _mamAvailable,
+      recovery: _archiveRecovery,
       isCurrent: () =>
           epoch == _connectionEpoch &&
           identical(sink, inboundSink) &&
@@ -1883,9 +1883,14 @@ class XmppService
     }
   }
 
-  Future<void> disconnect() => _disconnect(++_connectionEpoch);
+  Future<void> disconnect() =>
+      _disconnect(++_connectionEpoch, reconnecting: false);
 
-  Future<void> _disconnect(int epoch) async {
+  /// Transport failure or timeout, not a user sign-out.
+  Future<void> suspendForReconnect() =>
+      _disconnect(++_connectionEpoch, reconnecting: true);
+
+  Future<void> _disconnect(int epoch, {required bool reconnecting}) async {
     // A reconnect always builds a new moxxmpp connection and Stream Management
     // manager; the old manager's in-memory unacked queue cannot move to the
     // new stream. Release pending sends at this ownership boundary instead of
@@ -1893,6 +1898,7 @@ class XmppService
     // the library is never allowed to resend a second copy.
     interruptPendingSends();
     _displayed.clear();
+    if (!reconnecting) _archiveRecovery.clear();
     _mamCatchingUp = false;
     _streamReadyHandled = false;
     // Invalidate in-flight post-login work before tearing down the managers it
@@ -1908,17 +1914,27 @@ class XmppService
     _pendingConnection = null;
     await events?.cancel();
     final closes = <Future<void>>[
-      if (live != null) _closeConnection(live),
+      if (live != null) _closeConnection(live, reconnecting: reconnecting),
       if (pending != null && !identical(pending, live))
-        _closeConnection(pending),
+        _closeConnection(pending, reconnecting: reconnecting),
     ];
     if (closes.isNotEmpty) await Future.wait(closes);
+    if (!reconnecting && closes.isEmpty && epoch == _connectionEpoch) {
+      // Signing out during retry backoff has no live manager to clear it.
+      final db = accountDb;
+      if (db != null) await DriftStreamManagementManager.clearStoredState(db);
+    }
     if (epoch == _connectionEpoch) _setState(ConnectionStatus.disconnected);
   }
 
-  Future<void> _closeConnection(XmppConnection connection) async {
+  Future<void> _closeConnection(
+    XmppConnection connection, {
+    required bool reconnecting,
+  }) async {
     try {
-      await connection.disconnect().timeout(_socketCloseTimeout);
+      await connection
+          .disconnect(preserveResumption: reconnecting)
+          .timeout(_socketCloseTimeout);
     } on TimeoutException {
       _log.warning(
         'socket close timed out after ${_socketCloseTimeout.inSeconds}s',
