@@ -57,6 +57,11 @@ jobs:
       - name: Check nightly release planning
         run: ./scripts/test_nightly.sh
 
+      - name: Check Windows checkout of the pinned emoji license
+        run: |
+          license=app/tool/licenses/unicode.txt
+          git -c core.autocrlf=true cat-file --filters "HEAD:$license" | cmp - "$license"
+
       - name: Prepare Flutter app
         uses: ./.github/actions/prepare-app
         with:
